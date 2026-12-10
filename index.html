@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>InvenTRA — Inventory &amp; Trading Application</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Toast Notifications -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- LOGIN SCREEN (STANDAR & RINGKAS) -->
+  <section id="login-screen" class="login-screen">
+    <div class="login-card">
+      <div class="login-card-header">
+        <div class="brand-mark brand-mark-lg" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+            <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+            <line x1="12" y1="22.08" x2="12" y2="12"/>
+          </svg>
+        </div>
+        <h1 class="login-title">InvenTRA</h1>
+        <p class="login-subtitle">Inventory &amp; Trading Application</p>
+      </div>
+
+      <form id="form-login" class="login-form" autocomplete="off">
+        <div class="form-group">
+          <label class="form-label" for="login-username">Username</label>
+          <input type="text" id="login-username" class="form-control" placeholder="Masukkan username" required>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="login-password">Kata Sandi</label>
+          <div class="password-field">
+            <input type="password" id="login-password" class="form-control" placeholder="Masukkan kata sandi" required>
+            <button type="button" id="btn-toggle-pw" class="btn btn-ghost btn-sm password-toggle" aria-label="Tampilkan kata sandi">Lihat</button>
+          </div>
+        </div>
+
+        <div id="login-error" class="alert alert-danger hidden" role="alert"></div>
+
+        <button type="submit" class="btn btn-primary btn-block login-submit-btn">
+          Masuk
+        </button>
+      </form>
+
+      <div class="login-demo-strip">
+        <div class="login-demo-label">Akun Simulasi (klik untuk isi otomatis):</div>
+        <div id="role-cards" class="demo-account-list">
+          <!-- Diisi dinamis oleh app.js -->
+        </div>
+      </div>
+
+      <div class="login-footer-meta">
+        <div class="meta-author">
+          <span>v2026.001</span>
+          <span class="dot-sep">&bull;</span>
+          <span>Siti Nor Zakiatus Syarifah</span>
+        </div>
+        <button type="button" id="btn-login-reset" class="btn btn-ghost btn-sm">
+          Reset Data
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- MAIN APPLICATION SHELL -->
+  <div id="app-shell" class="app-shell hidden">
+    <div id="drawer-backdrop" class="drawer-backdrop" aria-hidden="true"></div>
+
+    <!-- SIDEBAR -->
+    <aside id="sidebar" class="sidebar" aria-label="Navigasi Utama">
+      <div class="sidebar-header">
+        <div class="brand-row">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+              <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+              <line x1="12" y1="22.08" x2="12" y2="12"/>
+            </svg>
+          </div>
+          <div>
+            <div class="brand-name">InvenTRA</div>
+            <div class="brand-ver">v2026.001</div>
+          </div>
+        </div>
+        <button type="button" id="btn-close-drawer" class="icon-btn mobile-only" aria-label="Tutup Menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+
+      <div id="sidebar-user-card" class="sidebar-user-card">
+        <!-- Diisi dinamis -->
+      </div>
+
+      <nav id="nav-menu" class="nav-menu">
+        <!-- Diisi dinamis sesuai hak akses role -->
+      </nav>
+
+      <div class="sidebar-footer">
+        <button type="button" id="btn-reset-data" class="btn btn-outline btn-sm btn-block">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="btn-icon">
+            <polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>
+          </svg>
+          Reset Data Contoh
+        </button>
+        <button type="button" id="btn-logout" class="btn btn-danger-soft btn-sm btn-block">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="btn-icon">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
+          </svg>
+          Keluar ke Menu Login
+        </button>
+        <div class="sidebar-credits">
+          <div>InvenTRA &bull; v2026.001</div>
+          <div>Author: Siti Nor Zakiatus Syarifah</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT WRAPPER -->
+    <div class="main-wrapper">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" id="btn-open-drawer" class="icon-btn mobile-only" aria-label="Buka Menu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
+            </svg>
+          </button>
+          <div>
+            <h1 id="page-title" class="page-title">Beranda</h1>
+            <p id="page-subtitle" class="page-subtitle">Ringkasan operasional terintegrasi</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <div id="topbar-role-pill" class="topbar-role-pill"></div>
+          <button type="button" id="btn-topbar-switch" class="btn btn-outline btn-sm">
+            Menu Login
+          </button>
+        </div>
+      </header>
+
+      <!-- Header khusus cetak laporan -->
+      <div id="print-header" class="print-only print-header">
+        <div>
+          <strong>InvenTRA — Inventory &amp; Trading Application</strong>
+          <div id="print-report-title">Laporan Sistem</div>
+        </div>
+        <div class="print-meta">
+          <div>Versi: 2026.001 &bull; Author: Siti Nor Zakiatus Syarifah</div>
+          <div id="print-date"></div>
+        </div>
+      </div>
+
+      <main id="main-content" class="main-content">
+        <!-- Konten halaman dirender dinamis oleh app.js -->
+      </main>
+    </div>
+  </div>
+
+  <!-- MODAL REUSABLE -->
+  <div id="app-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="modal-title" class="modal-title">Judul Modal</h3>
+        <button type="button" id="modal-close" class="icon-btn" aria-label="Tutup Modal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-footer" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
+
