@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>InvenTRA — Inventory &amp; Trading Application</title>
+  <title>Invenza — Inventory &amp; Business Management</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -13,7 +13,7 @@
   <!-- Toast Notifications -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <!-- LOGIN SCREEN (STANDAR & RINGKAS) -->
+  <!-- LOGIN SCREEN -->
   <section id="login-screen" class="login-screen">
     <div class="login-card">
       <div class="login-card-header">
@@ -24,8 +24,9 @@
             <line x1="12" y1="22.08" x2="12" y2="12"/>
           </svg>
         </div>
-        <h1 class="login-title">InvenTRA</h1>
-        <p class="login-subtitle">Inventory &amp; Trading Application</p>
+        <h1 class="login-title">Invenza</h1>
+        <p class="login-subtitle">Inventory &amp; Business Management</p>
+        <p class="login-desc">Kelola persediaan barang, pembelian, dan penjualan perusahaan dagang secara terintegrasi.</p>
       </div>
 
       <form id="form-login" class="login-form" autocomplete="off">
@@ -45,12 +46,12 @@
         <div id="login-error" class="alert alert-danger hidden" role="alert"></div>
 
         <button type="submit" class="btn btn-primary btn-block login-submit-btn">
-          Masuk
+          Masuk ke Aplikasi
         </button>
       </form>
 
       <div class="login-demo-strip">
-        <div class="login-demo-label">Akun Simulasi (klik untuk isi otomatis):</div>
+        <div class="login-demo-label">Simulasi Login Role (klik untuk isi otomatis):</div>
         <div id="role-cards" class="demo-account-list">
           <!-- Diisi dinamis oleh app.js -->
         </div>
@@ -85,7 +86,7 @@
             </svg>
           </div>
           <div>
-            <div class="brand-name">InvenTRA</div>
+            <div class="brand-name">Invenza</div>
             <div class="brand-ver">v2026.001</div>
           </div>
         </div>
@@ -118,7 +119,7 @@
           Keluar ke Menu Login
         </button>
         <div class="sidebar-credits">
-          <div>InvenTRA &bull; v2026.001</div>
+          <div>Invenza &bull; v2026.001</div>
           <div>Author: Siti Nor Zakiatus Syarifah</div>
         </div>
       </div>
@@ -133,7 +134,7 @@
               <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
             </svg>
           </button>
-          <div>
+          <div class="topbar-title-wrap">
             <h1 id="page-title" class="page-title">Beranda</h1>
             <p id="page-subtitle" class="page-subtitle">Ringkasan operasional terintegrasi</p>
           </div>
@@ -141,7 +142,7 @@
         <div class="topbar-right">
           <div id="topbar-role-pill" class="topbar-role-pill"></div>
           <button type="button" id="btn-topbar-switch" class="btn btn-outline btn-sm">
-            Menu Login
+            Ganti Role
           </button>
         </div>
       </header>
@@ -149,7 +150,7 @@
       <!-- Header khusus cetak laporan -->
       <div id="print-header" class="print-only print-header">
         <div>
-          <strong>InvenTRA — Inventory &amp; Trading Application</strong>
+          <strong>Invenza — Inventory &amp; Business Management</strong>
           <div id="print-report-title">Laporan Sistem</div>
         </div>
         <div class="print-meta">
@@ -184,4 +185,3 @@
   <script src="app.js"></script>
 </body>
 </html>
-

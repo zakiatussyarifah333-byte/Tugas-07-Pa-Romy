@@ -1,40 +1,40 @@
 /**
- * InvenTRA - Inventory & Trading Application
+ * Invenza - Inventory & Business Management
  * Author : Siti Nor Zakiatus Syarifah
  * Version: 2026.001
  */
 
-window.INVENTRA_META = {
-  appName: 'InvenTRA',
-  tagline: 'Inventory & Trading Application',
+window.INVENZA_META = {
+  appName: 'Invenza',
+  tagline: 'Inventory & Business Management',
   author: 'Siti Nor Zakiatus Syarifah',
   version: '2026.001',
-  storageKey: 'inventra_db_v2026_001',
-  sessionKey: 'inventra_session_v2026_001'
+  storageKey: 'invenza_db_v2026_001',
+  sessionKey: 'invenza_session_v2026_001'
 };
 
-window.INVENTRA_ROLES = {
+window.INVENZA_ROLES = {
   pembelian: {
     id: 'pembelian',
     label: 'Bagian Pembelian',
     username: 'pembelian',
     password: '123456',
     userName: 'Budi Santoso',
-    jabatan: 'Staf Pembelian & Pengadaan',
+    jabatan: 'Staf Pembelian',
     badgeClass: 'badge-teal',
-    description: 'Mengelola pengadaan barang dari supplier, transaksi & laporan pembelian, master supplier & barang, serta memantau laporan stok.',
+    description: 'Mengelola transaksi & laporan pembelian, master supplier, master barang, dan laporan stok.',
     permissions: [
       'dashboard',
       'transaksi_pembelian',
       'laporan_pembelian',
       'laporan_stok',
-      'master_supplier',
-      'master_barang'
+      'master_barang',
+      'master_supplier'
     ],
     canEditBarang: true,
     canEditHargaJual: false,
-    canEditCustomer: false,
     canEditSupplier: true,
+    canEditCustomer: false,
     defaultPage: 'dashboard'
   },
   penjualan: {
@@ -45,19 +45,19 @@ window.INVENTRA_ROLES = {
     userName: 'Siti Aminah',
     jabatan: 'Staf Penjualan',
     badgeClass: 'badge-emerald',
-    description: 'Melayani transaksi penjualan ke customer (menggunakan harga jual resmi dari Manajer Penjualan), laporan penjualan, laporan stok, dan master customer.',
+    description: 'Melayani transaksi & laporan penjualan (harga jual terkunci mengikuti ketetapan Manajer Penjualan), master customer, master barang, dan laporan stok.',
     permissions: [
       'dashboard',
       'transaksi_penjualan',
       'laporan_penjualan',
       'laporan_stok',
-      'master_customer',
-      'master_barang'
+      'master_barang',
+      'master_customer'
     ],
     canEditBarang: false,
     canEditHargaJual: false,
-    canEditCustomer: true,
     canEditSupplier: false,
+    canEditCustomer: true,
     defaultPage: 'dashboard'
   },
   manajer_penjualan: {
@@ -73,19 +73,17 @@ window.INVENTRA_ROLES = {
       'dashboard',
       'penetapan_harga',
       'transaksi_penjualan',
-      'laporan_penjualan',
-      'master_customer',
-      'master_barang'
+      'laporan_penjualan'
     ],
     canEditBarang: false,
     canEditHargaJual: true,
-    canEditCustomer: true,
     canEditSupplier: false,
+    canEditCustomer: false,
     defaultPage: 'dashboard'
   }
 };
 
-window.INVENTRA_SEED = {
+window.INVENZA_SEED = {
   suppliers: [
     {
       id: 'SUP-001',
@@ -212,7 +210,7 @@ window.INVENTRA_SEED = {
     {
       id: 'BRG-006',
       kode: 'BRG-006',
-      nama: 'Kertas HVS A4 80gr (Rim)',
+      nama: 'Kertas HVS A4 80gr',
       kategori: 'ATK',
       satuan: 'Rim',
       stokAwal: 30,
@@ -375,4 +373,3 @@ window.INVENTRA_SEED = {
     }
   ]
 };
-

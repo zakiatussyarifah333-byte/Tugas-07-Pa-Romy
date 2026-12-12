@@ -1,5 +1,5 @@
 /**
- * InvenTRA - Logika Aplikasi & Manajemen Antarmuka
+ * Invenza - Logika Aplikasi & Manajemen Antarmuka
  * Author : Siti Nor Zakiatus Syarifah
  * Version: 2026.001
  */
@@ -7,8 +7,8 @@
 (function () {
   'use strict';
 
-  const META = window.INVENTRA_META;
-  const ROLES = window.INVENTRA_ROLES;
+  const META = window.INVENZA_META;
+  const ROLES = window.INVENZA_ROLES;
 
   const state = {
     db: null,
@@ -19,11 +19,11 @@
     filters: {
       pbFrom: '',
       pbTo: '',
-      pbSupplier: '',
+      pbPartner: '',
       pbSearch: '',
       pjFrom: '',
       pjTo: '',
-      pjCustomer: '',
+      pjPartner: '',
       pjSearch: '',
       stokKategori: '',
       stokStatus: '',
@@ -97,7 +97,15 @@
       const raw = localStorage.getItem(META.storageKey);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.barang) && Array.isArray(parsed.pembelian) && Array.isArray(parsed.penjualan)) {
+        if (
+          parsed &&
+          Array.isArray(parsed.barang) &&
+          Array.isArray(parsed.suppliers) &&
+          Array.isArray(parsed.customers) &&
+          Array.isArray(parsed.pembelian) &&
+          Array.isArray(parsed.penjualan) &&
+          Array.isArray(parsed.penetapanHarga)
+        ) {
           state.db = parsed;
           return;
         }
@@ -105,7 +113,7 @@
     } catch (e) {
       console.warn('Gagal membaca penyimpanan lokal, memuat data contoh.', e);
     }
-    state.db = cloneData(window.INVENTRA_SEED);
+    state.db = cloneData(window.INVENZA_SEED);
     saveDatabase();
   }
 
@@ -122,7 +130,7 @@
       'Reset Data Contoh',
       'Seluruh transaksi baru dan perubahan master data akan dikembalikan ke data contoh awal yang konsisten. Lanjutkan?',
       () => {
-        state.db = cloneData(window.INVENTRA_SEED);
+        state.db = cloneData(window.INVENZA_SEED);
         saveDatabase();
         initDefaultLines();
         showToast('Data contoh berhasil dipulihkan.', 'success');
@@ -170,7 +178,7 @@
   function generateNextCode(list, prefix, padLength = 3) {
     let maxNum = 0;
     list.forEach((item) => {
-      const code = item.noFaktur || item.noDokumen || item.kode || item.id || '';
+      const code = item.noFaktur || item.kode || item.id || '';
       const match = code.match(/(\d+)$/);
       if (match) {
         const num = parseInt(match[1], 10);
@@ -203,7 +211,7 @@
       ? [{ barangId: firstBarang.id, qty: 1, harga: firstBarang.hargaBeli }]
       : [];
     state.pjLines = firstAvailable
-      ? [{ barangId: firstAvailable.id, qty: 1 }]
+      ? [{ barangId: firstAvailable.id, qty: 1, harga: firstAvailable.hargaJual }]
       : [];
   }
 
@@ -240,8 +248,9 @@
       .map(
         (role) => `
         <button type="button" class="demo-account-btn" data-card-role="${role.id}">
-          <span>
+          <span class="demo-account-info">
             <span class="badge ${role.badgeClass}">${escapeHtml(role.label)}</span>
+            <span class="demo-account-name">${escapeHtml(role.userName)}</span>
           </span>
           <span class="demo-account-cred">
             <strong>${escapeHtml(role.username)}</strong> / ${escapeHtml(role.password)}
@@ -323,7 +332,7 @@
       label: 'Transaksi',
       items: [
         { id: 'penetapan_harga', title: 'Penetapan Harga Jual', subtitle: 'Transaksi penetapan harga jual resmi barang', icon: ICONS.harga },
-        { id: 'transaksi_pembelian', title: 'Transaksi Pembelian', subtitle: 'Catat pengadaan barang dari supplier (stok otomatis bertambah)', icon: ICONS.pembelian },
+        { id: 'transaksi_pembelian', title: 'Transaksi Pembelian', subtitle: 'Catat pengadaan dari supplier (stok otomatis bertambah)', icon: ICONS.pembelian },
         { id: 'transaksi_penjualan', title: 'Transaksi Penjualan', subtitle: 'Catat penjualan ke customer (stok otomatis berkurang)', icon: ICONS.penjualan }
       ]
     },
@@ -338,7 +347,7 @@
     {
       label: 'Master Data',
       items: [
-        { id: 'master_barang', title: 'Master Barang', subtitle: 'Katalog barang dagang, stok, dan harga', icon: ICONS.stok },
+        { id: 'master_barang', title: 'Master Barang', subtitle: 'Katalog barang dagang, stok, dan harga terintegrasi', icon: ICONS.stok },
         { id: 'master_supplier', title: 'Master Supplier', subtitle: 'Daftar pemasok barang dagang', icon: ICONS.master },
         { id: 'master_customer', title: 'Master Customer', subtitle: 'Daftar pelanggan perusahaan', icon: ICONS.master }
       ]
@@ -359,7 +368,7 @@
 
     const navHtml = NAV_SECTIONS.map((section) => {
       const visibleItems = section.items.filter((it) => hasPermission(it.id));
-      if (visibleItems.length === 0) return '';
+      if (!visibleItems.length) return '';
       const itemsHtml = visibleItems
         .map(
           (it) => `
@@ -441,6 +450,8 @@
   // =========================================================
   function renderDashboard(container) {
     const role = getRole();
+    const isPb = role.id === 'pembelian';
+    const isMgr = role.id === 'manajer_penjualan';
     const totalSku = state.db.barang.length;
     const totalUnitStok = state.db.barang.reduce((s, b) => s + b.stok, 0);
     const lowStockItems = state.db.barang.filter((b) => b.stok <= b.stokMin);
@@ -449,17 +460,18 @@
     const nilaiStok = state.db.barang.reduce((s, b) => s + b.stok * b.hargaBeli, 0);
 
     let kpiCards = '';
-    if (role.id === 'pembelian') {
+    let quickButtons = '';
+    if (isPb) {
       kpiCards = `
         <div class="kpi-card">
-          <div class="kpi-label">Total Transaksi Pembelian</div>
+          <div class="kpi-label">Total Pembelian</div>
           <div class="kpi-value">${state.db.pembelian.length} Faktur</div>
           <div class="kpi-sub">${formatRupiah(totalPembelian)}</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">Total Supplier Aktif</div>
+          <div class="kpi-label">Total Supplier</div>
           <div class="kpi-value">${state.db.suppliers.length} Mitra</div>
-          <div class="kpi-sub">Pemasok barang dagang</div>
+          <div class="kpi-sub">Pemasok terdaftar</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">Total Persediaan</div>
@@ -469,33 +481,15 @@
         <div class="kpi-card">
           <div class="kpi-label">Perlu Restock</div>
           <div class="kpi-value">${lowStockItems.length} Barang</div>
-          <div class="kpi-sub">Nilai aset stok ${formatRupiah(nilaiStok)}</div>
+          <div class="kpi-sub">Nilai stok ${formatRupiah(nilaiStok)}</div>
         </div>
       `;
-    } else if (role.id === 'penjualan') {
-      kpiCards = `
-        <div class="kpi-card">
-          <div class="kpi-label">Total Transaksi Penjualan</div>
-          <div class="kpi-value">${state.db.penjualan.length} Faktur</div>
-          <div class="kpi-sub">${formatRupiah(totalPenjualan)}</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Total Customer</div>
-          <div class="kpi-value">${state.db.customers.length} Pelanggan</div>
-          <div class="kpi-sub">Siap melayani pesanan</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Stok Tersedia</div>
-          <div class="kpi-value">${formatNumber(totalUnitStok)} Unit</div>
-          <div class="kpi-sub">${totalSku} barang dalam katalog</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Stok Menipis / Habis</div>
-          <div class="kpi-value">${lowStockItems.length} Barang</div>
-          <div class="kpi-sub">Koordinasi dengan Pembelian</div>
-        </div>
+      quickButtons = `
+        <button type="button" class="btn btn-primary" data-go="transaksi_pembelian">+ Input Pembelian</button>
+        <button type="button" class="btn btn-outline" data-go="laporan_stok">Laporan Stok</button>
+        <button type="button" class="btn btn-outline" data-go="master_supplier">Master Supplier</button>
       `;
-    } else {
+    } else if (isMgr) {
       const avgMarginPct = state.db.barang.length
         ? (
             state.db.barang.reduce((acc, b) => acc + ((b.hargaJual - b.hargaBeli) / (b.hargaJual || 1)) * 100, 0) /
@@ -504,12 +498,12 @@
         : 0;
       kpiCards = `
         <div class="kpi-card">
-          <div class="kpi-label">Total Penetapan Harga</div>
+          <div class="kpi-label">Penetapan Harga</div>
           <div class="kpi-value">${state.db.penetapanHarga.length} Dokumen</div>
           <div class="kpi-sub">Riwayat penetapan resmi</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">Rata-rata Margin Jual</div>
+          <div class="kpi-label">Rata-rata Margin</div>
           <div class="kpi-value">${avgMarginPct}%</div>
           <div class="kpi-sub">Dari harga beli terkini</div>
         </div>
@@ -524,178 +518,152 @@
           <div class="kpi-sub">${formatNumber(totalUnitStok)} unit siap jual</div>
         </div>
       `;
+      quickButtons = `
+        <button type="button" class="btn btn-primary" data-go="penetapan_harga">+ Tetapkan Harga Jual</button>
+        <button type="button" class="btn btn-emerald" data-go="transaksi_penjualan">+ Input Penjualan</button>
+        <button type="button" class="btn btn-outline" data-go="laporan_penjualan">Laporan Penjualan</button>
+      `;
+    } else {
+      kpiCards = `
+        <div class="kpi-card">
+          <div class="kpi-label">Total Penjualan</div>
+          <div class="kpi-value">${state.db.penjualan.length} Faktur</div>
+          <div class="kpi-sub">${formatRupiah(totalPenjualan)}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Total Customer</div>
+          <div class="kpi-value">${state.db.customers.length} Pelanggan</div>
+          <div class="kpi-sub">Pelanggan terdaftar</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Stok Tersedia</div>
+          <div class="kpi-value">${formatNumber(totalUnitStok)} Unit</div>
+          <div class="kpi-sub">${totalSku} jenis barang (SKU)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Stok Menipis / Habis</div>
+          <div class="kpi-value">${lowStockItems.length} Barang</div>
+          <div class="kpi-sub">Pantau sebelum jual</div>
+        </div>
+      `;
+      quickButtons = `
+        <button type="button" class="btn btn-emerald" data-go="transaksi_penjualan">+ Input Penjualan</button>
+        <button type="button" class="btn btn-outline" data-go="laporan_stok">Laporan Stok</button>
+        <button type="button" class="btn btn-outline" data-go="master_customer">Master Customer</button>
+      `;
     }
 
-    const quickButtons = [];
-    if (hasPermission('penetapan_harga')) {
-      quickButtons.push(`<button type="button" class="btn btn-primary" data-go="penetapan_harga">+ Tetapkan Harga Jual</button>`);
-    }
-    if (hasPermission('transaksi_pembelian')) {
-      quickButtons.push(`<button type="button" class="btn btn-primary" data-go="transaksi_pembelian">+ Input Pembelian Baru</button>`);
-    }
-    if (hasPermission('transaksi_penjualan')) {
-      quickButtons.push(`<button type="button" class="btn btn-emerald" data-go="transaksi_penjualan">+ Input Penjualan Baru</button>`);
-    }
-    if (hasPermission('laporan_stok')) {
-      quickButtons.push(`<button type="button" class="btn btn-outline" data-go="laporan_stok">Lihat Laporan Stok</button>`);
-    }
-
-    const lowStockRows = lowStockItems.length
-      ? lowStockItems
-          .map((b) => {
-            const st = getStockStatus(b);
+    const recentList = [...(isPb ? state.db.pembelian : state.db.penjualan)].slice(-5).reverse();
+    const recentRows = recentList.length
+      ? recentList
+          .map((tx) => {
+            const partner = isPb ? findSupplier(tx.supplierId) : findCustomer(tx.customerId);
             return `
               <tr>
-                <td><strong>${escapeHtml(b.kode)}</strong><br><span class="text-muted">${escapeHtml(b.nama)}</span></td>
-                <td class="text-right"><strong>${b.stok}</strong> ${escapeHtml(b.satuan)}</td>
-                <td class="text-right">${b.stokMin} ${escapeHtml(b.satuan)}</td>
-                <td><span class="badge ${st.badge}">${st.label}</span></td>
+                <td><strong>${escapeHtml(tx.noFaktur)}</strong></td>
+                <td>${formatDate(tx.tanggal)}</td>
+                <td>${escapeHtml(partner ? partner.nama : '-')}</td>
+                <td class="text-right"><strong>${formatRupiah(tx.total)}</strong></td>
+                <td><button type="button" class="btn btn-ghost btn-sm" data-dash-detail="${tx.id}">Detail</button></td>
               </tr>
             `;
           })
           .join('')
-      : '<tr><td colspan="4" class="empty-state">Semua stok barang dalam kondisi aman.</td></tr>';
+      : '<tr><td colspan="5" class="empty-state">Belum ada transaksi.</td></tr>';
 
-    let recentTxCard = '';
-    if (hasPermission('laporan_pembelian')) {
-      const recentPb = [...state.db.pembelian].slice(-4).reverse();
-      recentTxCard = `
+    const rightCardHtml = isMgr
+      ? `
         <div class="card">
           <div class="card-header">
             <div>
-              <div class="card-title">Pembelian Terbaru</div>
-              <div class="card-subtitle">Aktivitas pengadaan barang terakhir</div>
+              <div class="card-title">Daftar Harga Jual Resmi</div>
+              <div class="card-subtitle">Harga aktif yang berlaku untuk Bagian Penjualan</div>
             </div>
-            <button type="button" class="btn btn-ghost btn-sm" data-go="laporan_pembelian">Semua &rarr;</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-go="penetapan_harga">Kelola Harga &rarr;</button>
           </div>
           <div class="table-responsive">
             <table class="data-table">
-              <thead><tr><th>No. Faktur</th><th>Tanggal</th><th>Supplier</th><th class="text-right">Total</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>Barang</th>
+                  <th class="text-right">Harga Beli</th>
+                  <th class="text-right">Harga Jual</th>
+                </tr>
+              </thead>
               <tbody>
-                ${recentPb
-                  .map((pb) => {
-                    const sup = findSupplier(pb.supplierId);
-                    return `
-                      <tr>
-                        <td><strong>${escapeHtml(pb.noFaktur)}</strong></td>
-                        <td>${formatDate(pb.tanggal)}</td>
-                        <td>${escapeHtml(sup ? sup.nama : '-')}</td>
-                        <td class="text-right"><strong>${formatRupiah(pb.total)}</strong></td>
-                      </tr>
-                    `;
-                  })
+                ${state.db.barang
+                  .map(
+                    (b) => `
+                  <tr>
+                    <td><strong>${escapeHtml(b.kode)}</strong><br><span class="text-muted">${escapeHtml(b.nama)}</span></td>
+                    <td class="text-right">${formatRupiah(b.hargaBeli)}</td>
+                    <td class="text-right"><strong>${formatRupiah(b.hargaJual)}</strong></td>
+                  </tr>
+                `
+                  )
                   .join('')}
               </tbody>
             </table>
           </div>
         </div>
-      `;
-    } else {
-      const recentPj = [...state.db.penjualan].slice(-4).reverse();
-      recentTxCard = `
+      `
+      : `
         <div class="card">
           <div class="card-header">
             <div>
-              <div class="card-title">Penjualan Terbaru</div>
-              <div class="card-subtitle">Aktivitas penjualan customer terakhir</div>
+              <div class="card-title">Peringatan Stok</div>
+              <div class="card-subtitle">Barang dengan stok &le; batas minimum</div>
             </div>
-            <button type="button" class="btn btn-ghost btn-sm" data-go="laporan_penjualan">Semua &rarr;</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-go="laporan_stok">Laporan Stok &rarr;</button>
           </div>
           <div class="table-responsive">
             <table class="data-table">
-              <thead><tr><th>No. Faktur</th><th>Tanggal</th><th>Customer</th><th class="text-right">Total</th></tr></thead>
-              <tbody>
-                ${recentPj
-                  .map((pj) => {
-                    const cus = findCustomer(pj.customerId);
-                    return `
-                      <tr>
-                        <td><strong>${escapeHtml(pj.noFaktur)}</strong></td>
-                        <td>${formatDate(pj.tanggal)}</td>
-                        <td>${escapeHtml(cus ? cus.nama : '-')}</td>
-                        <td class="text-right"><strong>${formatRupiah(pj.total)}</strong></td>
-                      </tr>
-                    `;
-                  })
-                  .join('')}
-              </tbody>
+              <thead>
+                <tr>
+                  <th>Barang</th>
+                  <th class="text-right">Stok</th>
+                  <th class="text-right">Min</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>${
+                lowStockItems.length
+                  ? lowStockItems
+                      .map((b) => {
+                        const st = getStockStatus(b);
+                        return `
+                          <tr>
+                            <td><strong>${escapeHtml(b.kode)}</strong><br><span class="text-muted">${escapeHtml(b.nama)}</span></td>
+                            <td class="text-right"><strong>${b.stok}</strong> ${escapeHtml(b.satuan)}</td>
+                            <td class="text-right">${b.stokMin} ${escapeHtml(b.satuan)}</td>
+                            <td><span class="badge ${st.badge}">${st.label}</span></td>
+                          </tr>
+                        `;
+                      })
+                      .join('')
+                  : '<tr><td colspan="4" class="empty-state">Semua stok barang dalam kondisi aman.</td></tr>'
+              }</tbody>
             </table>
           </div>
         </div>
       `;
-    }
 
     container.innerHTML = `
       <div class="alert alert-info">
         <div>
-          <strong>Login Aktif: ${escapeHtml(role.label)} (${escapeHtml(role.userName)})</strong><br>
-          ${escapeHtml(role.description)}
+          <strong>${escapeHtml(role.label)}:</strong> ${escapeHtml(role.description)}
         </div>
       </div>
 
       <div class="kpi-grid">${kpiCards}</div>
 
       <div class="card">
-        <div class="card-body" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;">
+        <div class="card-header">
           <div>
-            <strong>Aksi Cepat Operasional</strong>
-            <div style="font-size:12.5px; color:var(--text-muted);">Pilih menu cepat sesuai hak akses peran Anda</div>
+            <div class="card-title">Aksi Cepat</div>
+            <div class="card-subtitle">Navigasi langsung ke modul utama Anda</div>
           </div>
-          <div class="toolbar-actions">${quickButtons.join('')}</div>
-        </div>
-      </div>
-
-      <div class="grid-2">
-        ${recentTxCard}
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <div class="card-title">Peringatan Stok Minimum</div>
-              <div class="card-subtitle">Barang dengan stok menipis atau habis</div>
-            </div>
-            ${hasPermission('laporan_stok') ? '<button type="button" class="btn btn-ghost btn-sm" data-go="laporan_stok">Detail Stok &rarr;</button>' : ''}
-          </div>
-          <div class="table-responsive">
-            <table class="data-table">
-              <thead><tr><th>Barang</th><th class="text-right">Stok</th><th class="text-right">Min</th><th>Status</th></tr></thead>
-              <tbody>${lowStockRows}</tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    `;
-
-    container.querySelectorAll('[data-go]').forEach((el) => {
-      el.addEventListener('click', () => navigate(el.getAttribute('data-go')));
-    });
-  }
-
-  // =========================================================
-  // TRANSAKSI PENETAPAN HARGA JUAL (MANAJER PENJUALAN)
-  // =========================================================
-  function renderPenetapanHargaPage(container) {
-    const optionsHtml = state.db.barang
-      .map((b) => `<option value="${b.id}">${escapeHtml(b.kode)} — ${escapeHtml(b.nama)} (Stok: ${b.stok} ${escapeHtml(b.satuan)})</option>`)
-      .join('');
-
-    const filteredHistory = state.db.penetapanHarga
-      .filter((ph) => {
-        const q = state.filters.phjSearch.trim().toLowerCase();
-        if (!q) return true;
-        const b = findBarang(ph.barangId);
-        return (
-          ph.noDokumen.toLowerCase().includes(q) ||
-          (b && (b.nama.toLowerCase().includes(q) || b.kode.toLowerCase().includes(q))) ||
-          ph.catatan.toLowerCase().includes(q)
-        );
-      })
-      .slice()
-      .reverse();
-
-    container.innerHTML = `
-      <div class="alert alert-warning">
-        <div>
-          <strong>Kewenangan Manajer Penjualan:</strong> Harga jual yang ditetapkan melalui transaksi ini otomatis menjadi harga resmi yang terkunci pada modul Transaksi Penjualan. Bagian Penjualan tidak dapat mengubah harga jual tersebut.
+          <div class="toolbar-actions">${quickButtons}</div>
         </div>
       </div>
 
@@ -703,42 +671,99 @@
         <div class="card">
           <div class="card-header">
             <div>
-              <div class="card-title">Form Transaksi Penetapan Harga Jual</div>
-              <div class="card-subtitle">Nomor Dokumen otomatis: <strong>${escapeHtml(generateNextCode(state.db.penetapanHarga, 'PHJ-2026-'))}</strong></div>
+              <div class="card-title">${isPb ? 'Pembelian Terbaru' : 'Penjualan Terbaru'}</div>
+              <div class="card-subtitle">${isPb ? 'Aktivitas pengadaan terakhir' : 'Aktivitas penjualan terakhir'}</div>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" data-go="${isPb ? 'laporan_pembelian' : 'laporan_penjualan'}">Lihat Semua &rarr;</button>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>No. Faktur</th>
+                  <th>Tanggal</th>
+                  <th>${isPb ? 'Supplier' : 'Customer'}</th>
+                  <th class="text-right">Total</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody>${recentRows}</tbody>
+            </table>
+          </div>
+        </div>
+
+        ${rightCardHtml}
+      </div>
+    `;
+
+    container.querySelectorAll('[data-go]').forEach((btn) => {
+      btn.addEventListener('click', () => navigate(btn.getAttribute('data-go')));
+    });
+
+    container.querySelectorAll('[data-dash-detail]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        openTransactionDetailModal(isPb ? 'pembelian' : 'penjualan', btn.getAttribute('data-dash-detail'));
+      });
+    });
+  }
+
+  // =========================================================
+  // TRANSAKSI PENETAPAN HARGA JUAL (MANAJER PENJUALAN)
+  // =========================================================
+  function renderPenetapanHargaPage(container) {
+    if (!hasPermission('penetapan_harga')) return;
+    const optionsHtml = state.db.barang
+      .map((b) => `<option value="${b.id}">${escapeHtml(b.kode)} — ${escapeHtml(b.nama)}</option>`)
+      .join('');
+    const nextDoc = generateNextCode(state.db.penetapanHarga, 'PHJ-2026-');
+
+    container.innerHTML = `
+      <div class="alert alert-warning">
+        <div>
+          <strong>Wewenang Khusus Manajer Penjualan:</strong> Harga jual yang ditetapkan di sini otomatis berlaku di Master Barang dan <strong>dikunci</strong> pada setiap transaksi Bagian Penjualan.
+        </div>
+      </div>
+
+      <div class="grid-asymmetric">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Form Penetapan Harga Jual Baru</div>
+              <div class="card-subtitle">No. Dokumen otomatis: <strong>${escapeHtml(nextDoc)}</strong></div>
             </div>
           </div>
           <div class="card-body">
             <form id="form-penetapan-harga" class="form-grid">
-              <div class="form-group">
-                <label class="form-label" for="phj-tanggal">Tanggal Penetapan</label>
-                <input type="date" id="phj-tanggal" class="form-control" value="${getTodayISO()}" required>
-              </div>
-              <div class="form-group">
+              <div class="form-group full">
                 <label class="form-label" for="phj-barang">Pilih Barang</label>
                 <select id="phj-barang" class="form-control" required>${optionsHtml}</select>
               </div>
               <div class="form-group">
-                <label class="form-label">Harga Beli Terkini (Referensi)</label>
-                <input type="text" id="phj-harga-beli" class="form-control" readonly>
+                <label class="form-label" for="phj-tanggal">Tanggal Berlaku</label>
+                <input type="date" id="phj-tanggal" class="form-control" value="${getTodayISO()}" required>
               </div>
               <div class="form-group">
-                <label class="form-label">Harga Jual Saat Ini</label>
-                <input type="text" id="phj-harga-lama" class="form-control" readonly>
+                <label class="form-label" for="phj-hbeli">Harga Beli Referensi</label>
+                <input type="text" id="phj-hbeli" class="form-control input-locked" readonly>
               </div>
               <div class="form-group">
-                <label class="form-label" for="phj-harga-baru">Harga Jual Baru (Rp)</label>
-                <input type="number" id="phj-harga-baru" class="form-control" min="1" step="500" required>
+                <label class="form-label" for="phj-hlama">Harga Jual Saat Ini</label>
+                <input type="text" id="phj-hlama" class="form-control input-locked" readonly>
               </div>
               <div class="form-group">
-                <label class="form-label">Proyeksi Margin Keuntungan</label>
-                <input type="text" id="phj-margin-preview" class="form-control" readonly>
+                <label class="form-label" for="phj-hbaru">Harga Jual Baru (Rp)</label>
+                <input type="number" id="phj-hbaru" class="form-control" min="1" step="100" required>
               </div>
               <div class="form-group full">
-                <label class="form-label" for="phj-catatan">Alasan / Catatan Penetapan Harga</label>
-                <textarea id="phj-catatan" class="form-control" placeholder="Contoh: Penyesuaian margin produk atau perubahan harga beli supplier" required></textarea>
+                <label class="form-label">Estimasi Margin</label>
+                <div id="phj-margin-preview" class="alert alert-info" style="margin-bottom:0;"></div>
               </div>
               <div class="form-group full">
-                <button type="submit" class="btn btn-primary">Simpan Transaksi Penetapan Harga</button>
+                <label class="form-label" for="phj-catatan">Catatan Penetapan</label>
+                <input type="text" id="phj-catatan" class="form-control" placeholder="Contoh: Penyesuaian harga pasar / margin">
+              </div>
+              <div class="form-group full">
+                <button type="submit" class="btn btn-primary btn-block">Tetapkan &amp; Kunci Harga Jual</button>
               </div>
             </form>
           </div>
@@ -748,7 +773,7 @@
           <div class="card-header">
             <div>
               <div class="card-title">Daftar Harga Jual Aktif</div>
-              <div class="card-subtitle">Klik "Tetapkan" untuk memuat barang ke form</div>
+              <div class="card-subtitle">Klik Ubah untuk memilih barang di formulir</div>
             </div>
           </div>
           <div class="table-responsive">
@@ -758,26 +783,21 @@
                   <th>Barang</th>
                   <th class="text-right">Harga Beli</th>
                   <th class="text-right">Harga Jual</th>
-                  <th class="text-right">Margin</th>
                   <th>Aksi</th>
                 </tr>
               </thead>
               <tbody>
                 ${state.db.barang
-                  .map((b) => {
-                    const margin = b.hargaJual - b.hargaBeli;
-                    const pct = b.hargaJual > 0 ? ((margin / b.hargaJual) * 100).toFixed(1) : '0.0';
-                    const badge = margin >= 0 ? 'badge-emerald' : 'badge-rose';
-                    return `
-                      <tr>
-                        <td><strong>${escapeHtml(b.kode)}</strong><br><span style="font-size:12px;color:var(--text-muted);">${escapeHtml(b.nama)}</span></td>
-                        <td class="text-right">${formatRupiah(b.hargaBeli)}</td>
-                        <td class="text-right"><strong>${formatRupiah(b.hargaJual)}</strong></td>
-                        <td class="text-right"><span class="badge ${badge}">${pct}%</span></td>
-                        <td><button type="button" class="btn btn-outline btn-sm" data-pick-phj="${b.id}">Tetapkan</button></td>
-                      </tr>
-                    `;
-                  })
+                  .map(
+                    (b) => `
+                  <tr>
+                    <td><strong>${escapeHtml(b.kode)}</strong><br><span class="text-muted">${escapeHtml(b.nama)}</span></td>
+                    <td class="text-right">${formatRupiah(b.hargaBeli)}</td>
+                    <td class="text-right"><strong>${formatRupiah(b.hargaJual)}</strong></td>
+                    <td><button type="button" class="btn btn-outline btn-sm" data-pick-phj="${b.id}">Ubah</button></td>
+                  </tr>
+                `
+                  )
                   .join('')}
               </tbody>
             </table>
@@ -789,144 +809,162 @@
         <div class="card-header">
           <div>
             <div class="card-title">Riwayat Transaksi Penetapan Harga Jual</div>
-            <div class="card-subtitle">Audit log perubahan harga jual oleh Manajer Penjualan</div>
+            <div class="card-subtitle">Jejak audit perubahan harga jual resmi oleh Manajer Penjualan</div>
           </div>
-          <input type="search" id="phj-search" class="form-control" style="max-width:260px;" placeholder="Cari dokumen / barang..." value="${escapeHtml(state.filters.phjSearch)}">
+          <div class="toolbar-actions">
+            <input type="search" id="search-phj" class="form-control search-input" placeholder="Cari dokumen / barang..." value="${escapeHtml(state.filters.phjSearch)}">
+          </div>
         </div>
-        <div class="table-responsive">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>No. Dokumen</th>
-                <th>Tanggal</th>
-                <th>Barang</th>
-                <th class="text-right">Harga Lama</th>
-                <th class="text-right">Harga Baru</th>
-                <th>Catatan</th>
-                <th>Manajer</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${
-                filteredHistory.length
-                  ? filteredHistory
-                      .map((ph) => {
-                        const b = findBarang(ph.barangId);
-                        const diff = ph.hargaBaru - ph.hargaLama;
-                        const diffBadge = diff >= 0 ? 'badge-emerald' : 'badge-amber';
-                        const diffSign = diff >= 0 ? '+' : '';
-                        return `
-                          <tr>
-                            <td><strong>${escapeHtml(ph.noDokumen)}</strong></td>
-                            <td>${formatDate(ph.tanggal)}</td>
-                            <td>${escapeHtml(b ? `${b.kode} — ${b.nama}` : ph.barangId)}</td>
-                            <td class="text-right">${formatRupiah(ph.hargaLama)}</td>
-                            <td class="text-right">
-                              <strong>${formatRupiah(ph.hargaBaru)}</strong><br>
-                              <span class="badge ${diffBadge}" style="margin-top:2px;">${diffSign}${formatRupiah(diff)}</span>
-                            </td>
-                            <td>${escapeHtml(ph.catatan)}</td>
-                            <td>${escapeHtml(ph.petugas)}</td>
-                          </tr>
-                        `;
-                      })
-                      .join('')
-                  : '<tr><td colspan="7" class="empty-state">Tidak ada riwayat penetapan harga.</td></tr>'
-              }
-            </tbody>
-          </table>
-        </div>
+        <div id="phj-table-wrap" class="table-responsive"></div>
       </div>
     `;
 
     const selBarang = document.getElementById('phj-barang');
-    const inpBeli = document.getElementById('phj-harga-beli');
-    const inpLama = document.getElementById('phj-harga-lama');
-    const inpBaru = document.getElementById('phj-harga-baru');
-    const inpMargin = document.getElementById('phj-margin-preview');
+    const inpHBeli = document.getElementById('phj-hbeli');
+    const inpHLama = document.getElementById('phj-hlama');
+    const inpHBaru = document.getElementById('phj-hbaru');
+    const marginBox = document.getElementById('phj-margin-preview');
 
-    function syncPhjPreview(resetInput) {
+    function updateMarginPreview() {
       const b = findBarang(selBarang.value);
       if (!b) return;
-      inpBeli.value = formatRupiah(b.hargaBeli);
-      inpLama.value = formatRupiah(b.hargaJual);
-      if (resetInput) {
-        inpBaru.value = b.hargaJual;
-      }
-      const baru = Number(inpBaru.value) || 0;
-      const margin = baru - b.hargaBeli;
-      const pct = baru > 0 ? ((margin / baru) * 100).toFixed(1) : '0.0';
-      inpMargin.value = `${formatRupiah(margin)} (${pct}%)`;
+      const hargaBaru = Number(inpHBaru.value) || 0;
+      const marginRp = hargaBaru - b.hargaBeli;
+      const marginPct = hargaBaru > 0 ? ((marginRp / hargaBaru) * 100).toFixed(1) : '0.0';
+      marginBox.className = marginRp >= 0 ? 'alert alert-success' : 'alert alert-danger';
+      marginBox.innerHTML = `<div>Margin: <strong>${formatRupiah(marginRp)}</strong> (${marginPct}% dari harga jual baru)</div>`;
     }
 
-    selBarang.addEventListener('change', () => syncPhjPreview(true));
-    inpBaru.addEventListener('input', () => syncPhjPreview(false));
-    syncPhjPreview(true);
+    function syncSelectedBarang() {
+      const b = findBarang(selBarang.value);
+      if (!b) return;
+      inpHBeli.value = formatRupiah(b.hargaBeli);
+      inpHLama.value = formatRupiah(b.hargaJual);
+      inpHBaru.value = b.hargaJual;
+      updateMarginPreview();
+    }
+
+    function updatePhjHistory() {
+      const q = state.filters.phjSearch.trim().toLowerCase();
+      const filtered = state.db.penetapanHarga.filter((doc) => {
+        if (!q) return true;
+        const b = findBarang(doc.barangId);
+        return (
+          doc.noDokumen.toLowerCase().includes(q) ||
+          (b && (b.nama.toLowerCase().includes(q) || b.kode.toLowerCase().includes(q)))
+        );
+      });
+
+      const rowsHtml = filtered.length
+        ? filtered
+            .slice()
+            .reverse()
+            .map((doc) => {
+              const b = findBarang(doc.barangId);
+              const selisih = doc.hargaBaru - doc.hargaLama;
+              const selisihBadge =
+                selisih > 0
+                  ? `<span class="badge badge-emerald">+${formatRupiah(selisih)}</span>`
+                  : selisih < 0
+                    ? `<span class="badge badge-rose">-${formatRupiah(Math.abs(selisih))}</span>`
+                    : `<span class="badge badge-neutral">Tetap</span>`;
+              return `
+                <tr>
+                  <td><strong>${escapeHtml(doc.noDokumen)}</strong></td>
+                  <td>${formatDate(doc.tanggal)}</td>
+                  <td><strong>${escapeHtml(b ? b.kode : doc.barangId)}</strong> — ${escapeHtml(b ? b.nama : '-')}</td>
+                  <td class="text-right">${formatRupiah(doc.hargaLama)}</td>
+                  <td class="text-right"><strong>${formatRupiah(doc.hargaBaru)}</strong></td>
+                  <td>${selisihBadge}</td>
+                  <td class="text-sm">${escapeHtml(doc.catatan || '-')}</td>
+                </tr>
+              `;
+            })
+            .join('')
+        : '<tr><td colspan="7" class="empty-state">Belum ada riwayat penetapan harga yang cocok.</td></tr>';
+
+      document.getElementById('phj-table-wrap').innerHTML = `
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>No. Dokumen</th>
+              <th>Tanggal</th>
+              <th>Barang</th>
+              <th class="text-right">Harga Lama</th>
+              <th class="text-right">Harga Baru</th>
+              <th>Selisih</th>
+              <th>Catatan</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      `;
+    }
+
+    syncSelectedBarang();
+    updatePhjHistory();
+
+    selBarang.addEventListener('change', syncSelectedBarang);
+    inpHBaru.addEventListener('input', updateMarginPreview);
 
     container.querySelectorAll('[data-pick-phj]').forEach((btn) => {
       btn.addEventListener('click', () => {
         selBarang.value = btn.getAttribute('data-pick-phj');
-        syncPhjPreview(true);
-        inpBaru.focus();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        syncSelectedBarang();
+        inpHBaru.focus();
       });
     });
 
-    document.getElementById('phj-search').addEventListener('input', (e) => {
+    document.getElementById('search-phj').addEventListener('input', (e) => {
       state.filters.phjSearch = e.target.value;
-      renderPenetapanHargaPage(container);
-      const input = document.getElementById('phj-search');
-      input.focus();
-      input.setSelectionRange(input.value.length, input.value.length);
+      updatePhjHistory();
     });
 
     document.getElementById('form-penetapan-harga').addEventListener('submit', (e) => {
       e.preventDefault();
       if (!hasPermission('penetapan_harga')) return;
+
       const b = findBarang(selBarang.value);
-      const hargaBaru = Number(inpBaru.value);
       const tanggal = document.getElementById('phj-tanggal').value;
+      const hargaBaru = Number(inpHBaru.value);
       const catatan = document.getElementById('phj-catatan').value.trim();
 
-      if (!b || !tanggal || hargaBaru <= 0) {
-        showToast('Mohon lengkapi data penetapan harga dengan benar.', 'error');
+      if (!b || !tanggal || !hargaBaru || hargaBaru <= 0) {
+        showToast('Lengkapi barang, tanggal, dan harga jual baru yang valid (> 0).', 'error');
         return;
       }
 
-      if (hargaBaru < b.hargaBeli) {
-        showToast('Perhatian: Harga jual lebih rendah dari harga beli saat ini!', 'warning');
-      }
-
-      const role = getRole();
-      const docNo = generateNextCode(state.db.penetapanHarga, 'PHJ-2026-');
+      const noDokumen = generateNextCode(state.db.penetapanHarga, 'PHJ-2026-');
       const hargaLama = b.hargaJual;
 
+      b.hargaJual = hargaBaru;
+      b.hargaUpdatedBy = `${getRole().userName} (${getRole().label})`;
+      b.hargaUpdatedAt = tanggal;
+
       state.db.penetapanHarga.push({
-        id: docNo,
-        noDokumen: docNo,
+        id: noDokumen,
+        noDokumen,
         tanggal,
         barangId: b.id,
         hargaBeliRef: b.hargaBeli,
         hargaLama,
         hargaBaru,
-        petugas: role.userName,
-        catatan
+        petugas: getRole().userName,
+        catatan: catatan || 'Penetapan harga jual resmi'
       });
 
-      b.hargaJual = hargaBaru;
-      b.hargaUpdatedBy = `${role.userName} (${role.label})`;
-      b.hargaUpdatedAt = tanggal;
-
       saveDatabase();
-      showToast(`Harga jual ${b.nama} ditetapkan menjadi ${formatRupiah(hargaBaru)} (${docNo}).`, 'success');
+      initDefaultLines();
+      showToast(`Harga jual ${b.nama} ditetapkan menjadi ${formatRupiah(hargaBaru)} (${noDokumen}).`, 'success');
       renderPenetapanHargaPage(container);
     });
   }
 
   // =========================================================
-  // TRANSAKSI PEMBELIAN (BAGIAN PEMBELIAN)
+  // TRANSAKSI PEMBELIAN (HANYA BAGIAN PEMBELIAN)
   // =========================================================
   function renderTransaksiPembelianPage(container) {
+    if (!hasPermission('transaksi_pembelian')) return;
     if (!state.pbLines.length && state.db.barang.length) {
       initDefaultLines();
     }
@@ -934,13 +972,12 @@
     const supplierOpts = state.db.suppliers
       .map((s) => `<option value="${s.id}">${escapeHtml(s.kode)} — ${escapeHtml(s.nama)}</option>`)
       .join('');
-
     const nextFaktur = generateNextCode(state.db.pembelian, 'PB-2026-');
 
     container.innerHTML = `
       <div class="alert alert-info">
         <div>
-          <strong>Integrasi Stok Pembelian:</strong> Menyimpan transaksi pembelian akan otomatis <strong>menambah stok barang</strong> dan memperbarui referensi harga beli terkini pada Master Barang serta Laporan Stok.
+          <strong>Integrasi Stok Pembelian:</strong> Menyimpan transaksi pembelian akan otomatis <strong>menambah stok barang</strong> dan memperbarui harga beli terkini pada Master Barang serta Laporan Stok.
         </div>
       </div>
 
@@ -963,73 +1000,37 @@
                 <select id="pb-supplier" class="form-control" required>${supplierOpts}</select>
               </div>
               <div class="form-group">
-                <label class="form-label" for="pb-catatan">Catatan Pembelian</label>
-                <input type="text" id="pb-catatan" class="form-control" placeholder="Contoh: Restock mingguan / PO #12">
+                <label class="form-label" for="pb-catatan">Catatan</label>
+                <input type="text" id="pb-catatan" class="form-control" placeholder="Contoh: Restock mingguan">
               </div>
             </div>
 
             <div class="tx-lines-box">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:10px; flex-wrap:wrap;">
+              <div class="tx-lines-header">
                 <strong>Daftar Barang Dibeli</strong>
-                <button type="button" id="btn-add-pb-line" class="btn btn-outline btn-sm">+ Tambah Baris Barang</button>
+                <button type="button" id="btn-add-pb-line" class="btn btn-outline btn-sm">+ Tambah Baris</button>
               </div>
               <div id="pb-lines-container"></div>
             </div>
 
             <div class="tx-summary-bar">
               <div>
-                <div style="font-size:12.5px; color:var(--primary-text); font-weight:600;">Total Nilai Pembelian</div>
+                <div class="tx-summary-label">Total Nilai Pembelian</div>
                 <div id="pb-grand-total" class="tx-grand-total">Rp 0</div>
               </div>
-              <button type="submit" class="btn btn-primary">Simpan Transaksi Pembelian</button>
+              <button type="submit" class="btn btn-primary">Simpan Pembelian</button>
             </div>
           </form>
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <div class="card-title">Transaksi Pembelian Terakhir</div>
-            <div class="card-subtitle">Klik detail untuk melihat rincian barang per faktur</div>
-          </div>
-          <button type="button" class="btn btn-outline btn-sm" id="btn-go-lap-pb">Buka Laporan Pembelian</button>
-        </div>
-        <div class="table-responsive">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>No. Faktur</th>
-                <th>Tanggal</th>
-                <th>Supplier</th>
-                <th class="text-center">Jml Item</th>
-                <th class="text-right">Total</th>
-                <th>Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${[...state.db.pembelian]
-                .reverse()
-                .slice(0, 6)
-                .map((pb) => {
-                  const sup = findSupplier(pb.supplierId);
-                  return `
-                    <tr>
-                      <td><strong>${escapeHtml(pb.noFaktur)}</strong></td>
-                      <td>${formatDate(pb.tanggal)}</td>
-                      <td>${escapeHtml(sup ? sup.nama : '-')}</td>
-                      <td class="text-center">${pb.items.length} jenis</td>
-                      <td class="text-right"><strong>${formatRupiah(pb.total)}</strong></td>
-                      <td><button type="button" class="btn btn-ghost btn-sm" data-detail-pb="${pb.id}">Detail</button></td>
-                    </tr>
-                  `;
-                })
-                .join('')}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      ${renderRecentTxCard('pembelian')}
     `;
+
+    function updatePbTotal() {
+      const total = state.pbLines.reduce((sum, l) => sum + (Number(l.qty) || 0) * (Number(l.harga) || 0), 0);
+      document.getElementById('pb-grand-total').textContent = formatRupiah(total);
+    }
 
     function renderPbLines() {
       const box = document.getElementById('pb-lines-container');
@@ -1044,7 +1045,7 @@
           const subtotal = (Number(line.qty) || 0) * (Number(line.harga) || 0);
           return `
             <div class="tx-line-row" data-pb-idx="${idx}">
-              <div class="form-group">
+              <div class="form-group tx-col-barang">
                 <label class="form-label">Barang</label>
                 <select class="form-control pb-line-barang">${bOpts}</select>
               </div>
@@ -1053,14 +1054,14 @@
                 <input type="number" class="form-control pb-line-qty" min="1" value="${line.qty}" required>
               </div>
               <div class="form-group">
-                <label class="form-label">Harga Beli Satuan (Rp)</label>
+                <label class="form-label">Harga Beli (Rp)</label>
                 <input type="number" class="form-control pb-line-harga" min="1" step="100" value="${line.harga}" required>
               </div>
               <div class="form-group">
                 <label class="form-label">Subtotal</label>
                 <input type="text" class="form-control pb-line-sub" value="${formatRupiah(subtotal)}" readonly>
               </div>
-              <div>
+              <div class="tx-col-action">
                 <button type="button" class="btn btn-danger-soft btn-sm pb-line-remove" ${state.pbLines.length === 1 ? 'disabled' : ''}>Hapus</button>
               </div>
             </div>
@@ -1079,13 +1080,13 @@
           renderPbLines();
         });
         row.querySelector('.pb-line-qty').addEventListener('input', (e) => {
-          state.pbLines[idx].qty = Math.max(1, parseInt(e.target.value, 10) || 0);
-          row.querySelector('.pb-line-sub').value = formatRupiah(state.pbLines[idx].qty * state.pbLines[idx].harga);
+          state.pbLines[idx].qty = Math.max(0, parseInt(e.target.value, 10) || 0);
+          row.querySelector('.pb-line-sub').value = formatRupiah(state.pbLines[idx].qty * (Number(state.pbLines[idx].harga) || 0));
           updatePbTotal();
         });
         row.querySelector('.pb-line-harga').addEventListener('input', (e) => {
           state.pbLines[idx].harga = Math.max(0, Number(e.target.value) || 0);
-          row.querySelector('.pb-line-sub').value = formatRupiah(state.pbLines[idx].qty * state.pbLines[idx].harga);
+          row.querySelector('.pb-line-sub').value = formatRupiah((Number(state.pbLines[idx].qty) || 0) * state.pbLines[idx].harga);
           updatePbTotal();
         });
         row.querySelector('.pb-line-remove').addEventListener('click', () => {
@@ -1097,11 +1098,6 @@
       });
     }
 
-    function updatePbTotal() {
-      const total = state.pbLines.reduce((sum, l) => sum + (Number(l.qty) || 0) * (Number(l.harga) || 0), 0);
-      document.getElementById('pb-grand-total').textContent = formatRupiah(total);
-    }
-
     renderPbLines();
 
     document.getElementById('btn-add-pb-line').addEventListener('click', () => {
@@ -1111,11 +1107,7 @@
       renderPbLines();
     });
 
-    document.getElementById('btn-go-lap-pb').addEventListener('click', () => navigate('laporan_pembelian'));
-
-    container.querySelectorAll('[data-detail-pb]').forEach((btn) => {
-      btn.addEventListener('click', () => openTransactionDetailModal('pembelian', btn.getAttribute('data-detail-pb')));
-    });
+    bindRecentTxCardEvents(container, 'pembelian');
 
     document.getElementById('form-pembelian').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -1125,13 +1117,13 @@
       const supplierId = document.getElementById('pb-supplier').value;
       const catatan = document.getElementById('pb-catatan').value.trim();
 
-      if (!tanggal || !supplierId || state.pbLines.length === 0) {
+      if (!tanggal || !supplierId || !state.pbLines.length) {
         showToast('Lengkapi tanggal, supplier, dan minimal 1 barang.', 'error');
         return;
       }
 
       for (const line of state.pbLines) {
-        if (!line.barangId || line.qty <= 0 || line.harga <= 0) {
+        if (!line.barangId || Number(line.qty) <= 0 || Number(line.harga) <= 0) {
           showToast('Pastikan jumlah dan harga beli setiap barang lebih dari 0.', 'error');
           return;
         }
@@ -1166,7 +1158,7 @@
 
       saveDatabase();
       initDefaultLines();
-      showToast(`Transaksi Pembelian ${noFaktur} berhasil disimpan. Stok barang otomatis bertambah!`, 'success');
+      showToast(`Pembelian ${noFaktur} berhasil disimpan. Stok barang otomatis bertambah!`, 'success');
       renderTransaksiPembelianPage(container);
     });
   }
@@ -1175,6 +1167,7 @@
   // TRANSAKSI PENJUALAN (BAGIAN PENJUALAN & MANAJER PENJUALAN)
   // =========================================================
   function renderTransaksiPenjualanPage(container) {
+    if (!hasPermission('transaksi_penjualan')) return;
     if (!state.pjLines.length && state.db.barang.length) {
       initDefaultLines();
     }
@@ -1183,7 +1176,6 @@
     const customerOpts = state.db.customers
       .map((c) => `<option value="${c.id}">${escapeHtml(c.kode)} — ${escapeHtml(c.nama)}</option>`)
       .join('');
-
     const nextFaktur = generateNextCode(state.db.penjualan, 'PJ-2026-');
 
     const priceNotice =
@@ -1215,72 +1207,31 @@
                 <select id="pj-customer" class="form-control" required>${customerOpts}</select>
               </div>
               <div class="form-group">
-                <label class="form-label" for="pj-catatan">Catatan Penjualan</label>
-                <input type="text" id="pj-catatan" class="form-control" placeholder="Contoh: Pengiriman reguler / PO Customer">
+                <label class="form-label" for="pj-catatan">Catatan</label>
+                <input type="text" id="pj-catatan" class="form-control" placeholder="Contoh: Pengiriman reguler">
               </div>
             </div>
 
             <div class="tx-lines-box">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:10px; flex-wrap:wrap;">
+              <div class="tx-lines-header">
                 <strong>Daftar Barang Dijual</strong>
-                <button type="button" id="btn-add-pj-line" class="btn btn-outline btn-sm">+ Tambah Baris Barang</button>
+                <button type="button" id="btn-add-pj-line" class="btn btn-outline btn-sm">+ Tambah Baris</button>
               </div>
               <div id="pj-lines-container"></div>
             </div>
 
             <div class="tx-summary-bar">
               <div>
-                <div style="font-size:12.5px; color:var(--primary-text); font-weight:600;">Total Nilai Penjualan</div>
+                <div class="tx-summary-label">Total Nilai Penjualan</div>
                 <div id="pj-grand-total" class="tx-grand-total">Rp 0</div>
               </div>
-              <button type="submit" class="btn btn-emerald">Simpan Transaksi Penjualan</button>
+              <button type="submit" class="btn btn-emerald">Simpan Penjualan</button>
             </div>
           </form>
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <div class="card-title">Transaksi Penjualan Terakhir</div>
-            <div class="card-subtitle">Klik detail untuk melihat rincian item per faktur</div>
-          </div>
-          <button type="button" class="btn btn-outline btn-sm" id="btn-go-lap-pj">Buka Laporan Penjualan</button>
-        </div>
-        <div class="table-responsive">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>No. Faktur</th>
-                <th>Tanggal</th>
-                <th>Customer</th>
-                <th>Petugas</th>
-                <th class="text-right">Total</th>
-                <th>Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${[...state.db.penjualan]
-                .reverse()
-                .slice(0, 6)
-                .map((pj) => {
-                  const cus = findCustomer(pj.customerId);
-                  return `
-                    <tr>
-                      <td><strong>${escapeHtml(pj.noFaktur)}</strong></td>
-                      <td>${formatDate(pj.tanggal)}</td>
-                      <td>${escapeHtml(cus ? cus.nama : '-')}</td>
-                      <td>${escapeHtml(pj.petugas)}</td>
-                      <td class="text-right"><strong>${formatRupiah(pj.total)}</strong></td>
-                      <td><button type="button" class="btn btn-ghost btn-sm" data-detail-pj="${pj.id}">Detail</button></td>
-                    </tr>
-                  `;
-                })
-                .join('')}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      ${renderRecentTxCard('penjualan')}
     `;
 
     const linkPhj = document.getElementById('link-to-phj');
@@ -1289,6 +1240,14 @@
         e.preventDefault();
         navigate('penetapan_harga');
       });
+    }
+
+    function updatePjTotal() {
+      const total = state.pjLines.reduce((sum, l) => {
+        const b = findBarang(l.barangId);
+        return sum + (Number(l.qty) || 0) * (b ? b.hargaJual : 0);
+      }, 0);
+      document.getElementById('pj-grand-total').textContent = formatRupiah(total);
     }
 
     function renderPjLines() {
@@ -1307,12 +1266,12 @@
           const subtotal = (Number(line.qty) || 0) * hargaJual;
           return `
             <div class="tx-line-row" data-pj-idx="${idx}">
-              <div class="form-group">
+              <div class="form-group tx-col-barang">
                 <label class="form-label">Barang</label>
                 <select class="form-control pj-line-barang">${bOpts}</select>
               </div>
               <div class="form-group">
-                <label class="form-label">Qty <span style="color:var(--text-muted);font-weight:500;">(Maks: ${stokTersedia})</span></label>
+                <label class="form-label">Qty <span class="text-muted">(Stok: ${stokTersedia})</span></label>
                 <input type="number" class="form-control pj-line-qty" min="1" max="${Math.max(1, stokTersedia)}" value="${line.qty}" required>
               </div>
               <div class="form-group">
@@ -1326,7 +1285,7 @@
                 <label class="form-label">Subtotal</label>
                 <input type="text" class="form-control pj-line-sub" value="${formatRupiah(subtotal)}" readonly>
               </div>
-              <div>
+              <div class="tx-col-action">
                 <button type="button" class="btn btn-danger-soft btn-sm pj-line-remove" ${state.pjLines.length === 1 ? 'disabled' : ''}>Hapus</button>
               </div>
             </div>
@@ -1343,7 +1302,7 @@
           renderPjLines();
         });
         row.querySelector('.pj-line-qty').addEventListener('input', (e) => {
-          const qty = Math.max(1, parseInt(e.target.value, 10) || 0);
+          const qty = Math.max(0, parseInt(e.target.value, 10) || 0);
           state.pjLines[idx].qty = qty;
           const b = findBarang(state.pjLines[idx].barangId);
           row.querySelector('.pj-line-sub').value = formatRupiah(qty * (b ? b.hargaJual : 0));
@@ -1358,14 +1317,6 @@
       });
     }
 
-    function updatePjTotal() {
-      const total = state.pjLines.reduce((sum, l) => {
-        const b = findBarang(l.barangId);
-        return sum + (Number(l.qty) || 0) * (b ? b.hargaJual : 0);
-      }, 0);
-      document.getElementById('pj-grand-total').textContent = formatRupiah(total);
-    }
-
     renderPjLines();
 
     document.getElementById('btn-add-pj-line').addEventListener('click', () => {
@@ -1375,11 +1326,7 @@
       renderPjLines();
     });
 
-    document.getElementById('btn-go-lap-pj').addEventListener('click', () => navigate('laporan_penjualan'));
-
-    container.querySelectorAll('[data-detail-pj]').forEach((btn) => {
-      btn.addEventListener('click', () => openTransactionDetailModal('penjualan', btn.getAttribute('data-detail-pj')));
-    });
+    bindRecentTxCardEvents(container, 'penjualan');
 
     document.getElementById('form-penjualan').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -1389,12 +1336,11 @@
       const customerId = document.getElementById('pj-customer').value;
       const catatan = document.getElementById('pj-catatan').value.trim();
 
-      if (!tanggal || !customerId || state.pjLines.length === 0) {
+      if (!tanggal || !customerId || !state.pjLines.length) {
         showToast('Lengkapi tanggal, customer, dan minimal 1 barang.', 'error');
         return;
       }
 
-      // Validasi stok agregat per barang agar akurat jika ada barang sama di 2 baris
       const requestedPerBarang = {};
       for (const line of state.pjLines) {
         const qty = Number(line.qty);
@@ -1421,7 +1367,7 @@
         }
       }
 
-      // Selalu ambil harga jual resmi dari Master Barang (ketetapan Manajer Penjualan)
+      // Harga jual selalu diambil dari Master Barang (ketetapan Manajer Penjualan)
       const items = state.pjLines.map((l) => {
         const b = findBarang(l.barangId);
         return {
@@ -1430,7 +1376,6 @@
           harga: Number(b.hargaJual)
         };
       });
-
       const total = items.reduce((s, it) => s + it.qty * it.harga, 0);
       const noFaktur = generateNextCode(state.db.penjualan, 'PJ-2026-');
 
@@ -1453,368 +1398,296 @@
 
       saveDatabase();
       initDefaultLines();
-      showToast(`Transaksi Penjualan ${noFaktur} berhasil disimpan. Stok barang otomatis berkurang!`, 'success');
+      showToast(`Penjualan ${noFaktur} berhasil disimpan. Stok barang otomatis berkurang!`, 'success');
       renderTransaksiPenjualanPage(container);
     });
   }
 
-  // =========================================================
-  // LAPORAN PEMBELIAN
-  // =========================================================
-  function renderLaporanPembelianPage(container) {
-    const f = state.filters;
-    const filtered = state.db.pembelian.filter((pb) => {
-      if (f.pbFrom && pb.tanggal < f.pbFrom) return false;
-      if (f.pbTo && pb.tanggal > f.pbTo) return false;
-      if (f.pbSupplier && pb.supplierId !== f.pbSupplier) return false;
-      if (f.pbSearch.trim()) {
-        const q = f.pbSearch.trim().toLowerCase();
-        const sup = findSupplier(pb.supplierId);
-        const itemNames = pb.items.map((it) => findBarang(it.barangId)?.nama || '').join(' ').toLowerCase();
-        if (
-          !pb.noFaktur.toLowerCase().includes(q) &&
-          !(sup && sup.nama.toLowerCase().includes(q)) &&
-          !itemNames.includes(q)
-        ) {
-          return false;
-        }
-      }
-      return true;
-    });
-
-    const totalTransaksi = filtered.length;
-    const totalUnit = filtered.reduce((s, pb) => s + pb.items.reduce((a, it) => a + it.qty, 0), 0);
-    const totalNilai = filtered.reduce((s, pb) => s + pb.total, 0);
-
-    const supOpts = ['<option value="">Semua Supplier</option>']
-      .concat(
-        state.db.suppliers.map(
-          (s) => `<option value="${s.id}" ${f.pbSupplier === s.id ? 'selected' : ''}>${escapeHtml(s.nama)}</option>`
-        )
-      )
+  function renderRecentTxCard(kind) {
+    const isPb = kind === 'pembelian';
+    const list = isPb ? state.db.pembelian : state.db.penjualan;
+    const rows = [...list]
+      .reverse()
+      .slice(0, 5)
+      .map((tx) => {
+        const partner = isPb ? findSupplier(tx.supplierId) : findCustomer(tx.customerId);
+        return `
+          <tr>
+            <td><strong>${escapeHtml(tx.noFaktur)}</strong></td>
+            <td>${formatDate(tx.tanggal)}</td>
+            <td>${escapeHtml(partner ? partner.nama : '-')}</td>
+            <td class="text-center">${tx.items.length} jenis</td>
+            <td class="text-right"><strong>${formatRupiah(tx.total)}</strong></td>
+            <td><button type="button" class="btn btn-ghost btn-sm" data-tx-detail="${tx.id}">Detail</button></td>
+          </tr>
+        `;
+      })
       .join('');
 
-    container.innerHTML = `
-      <div class="kpi-grid" style="grid-template-columns:repeat(3,1fr);">
-        <div class="kpi-card">
-          <div class="kpi-label">Jumlah Faktur Pembelian</div>
-          <div class="kpi-value">${totalTransaksi}</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Total Qty Barang Masuk</div>
-          <div class="kpi-value">${formatNumber(totalUnit)} Unit</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Total Nilai Pembelian</div>
-          <div class="kpi-value">${formatRupiah(totalNilai)}</div>
-        </div>
-      </div>
-
+    return `
       <div class="card">
         <div class="card-header">
           <div>
-            <div class="card-title">Laporan Transaksi Pembelian</div>
-            <div class="card-subtitle">Hanya dapat diakses oleh Bagian Pembelian</div>
+            <div class="card-title">Transaksi ${isPb ? 'Pembelian' : 'Penjualan'} Terakhir</div>
+            <div class="card-subtitle">Klik detail untuk melihat rincian barang per faktur</div>
           </div>
-          <div class="toolbar-actions no-print">
-            <button type="button" id="btn-export-pb" class="btn btn-outline btn-sm">Unduh CSV</button>
-            <button type="button" id="btn-print-pb" class="btn btn-primary btn-sm">Cetak Laporan</button>
-          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-go-report">Buka Laporan ${isPb ? 'Pembelian' : 'Penjualan'}</button>
         </div>
-        <div class="card-body">
-          <div class="toolbar no-print">
-            <div class="toolbar-item">
-              <label class="form-label">Dari Tanggal</label>
-              <input type="date" id="f-pb-from" class="form-control" value="${escapeHtml(f.pbFrom)}">
-            </div>
-            <div class="toolbar-item">
-              <label class="form-label">Sampai Tanggal</label>
-              <input type="date" id="f-pb-to" class="form-control" value="${escapeHtml(f.pbTo)}">
-            </div>
-            <div class="toolbar-item">
-              <label class="form-label">Supplier</label>
-              <select id="f-pb-sup" class="form-control">${supOpts}</select>
-            </div>
-            <div class="toolbar-item">
-              <label class="form-label">Cari Faktur / Barang</label>
-              <input type="search" id="f-pb-search" class="form-control" placeholder="Kata kunci..." value="${escapeHtml(f.pbSearch)}">
-            </div>
-            <div>
-              <button type="button" id="f-pb-reset" class="btn btn-ghost btn-sm">Reset Filter</button>
-            </div>
-          </div>
-
-          <div class="table-responsive">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>No. Faktur</th>
-                  <th>Tanggal</th>
-                  <th>Supplier</th>
-                  <th>Rincian Barang</th>
-                  <th class="text-right">Total Nilai</th>
-                  <th class="no-print">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${
-                  filtered.length
-                    ? filtered
-                        .slice()
-                        .reverse()
-                        .map((pb) => {
-                          const sup = findSupplier(pb.supplierId);
-                          const rincian = pb.items
-                            .map((it) => {
-                              const b = findBarang(it.barangId);
-                              return `${escapeHtml(b ? b.nama : it.barangId)} (${it.qty} &times; ${formatRupiah(it.harga)})`;
-                            })
-                            .join('<br>');
-                          return `
-                            <tr>
-                              <td><strong>${escapeHtml(pb.noFaktur)}</strong><br><span style="font-size:12px;color:var(--text-muted);">${escapeHtml(pb.petugas)}</span></td>
-                              <td>${formatDate(pb.tanggal)}</td>
-                              <td>${escapeHtml(sup ? sup.nama : '-')}</td>
-                              <td style="font-size:12.5px;">${rincian}</td>
-                              <td class="text-right"><strong>${formatRupiah(pb.total)}</strong></td>
-                              <td class="no-print"><button type="button" class="btn btn-outline btn-sm" data-detail-pb="${pb.id}">Detail</button></td>
-                            </tr>
-                          `;
-                        })
-                        .join('')
-                    : '<tr><td colspan="6" class="empty-state">Tidak ada transaksi pembelian yang sesuai filter.</td></tr>'
-                }
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td colspan="4" class="text-right">Grand Total Pembelian</td>
-                  <td class="text-right">${formatRupiah(totalNilai)}</td>
-                  <td class="no-print"></td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>No. Faktur</th>
+                <th>Tanggal</th>
+                <th>${isPb ? 'Supplier' : 'Customer'}</th>
+                <th class="text-center">Item</th>
+                <th class="text-right">Total</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody>${rows || '<tr><td colspan="6" class="empty-state">Belum ada transaksi.</td></tr>'}</tbody>
+          </table>
         </div>
       </div>
     `;
+  }
 
-    ['f-pb-from', 'f-pb-to', 'f-pb-sup'].forEach((id) => {
-      document.getElementById(id).addEventListener('change', () => {
-        f.pbFrom = document.getElementById('f-pb-from').value;
-        f.pbTo = document.getElementById('f-pb-to').value;
-        f.pbSupplier = document.getElementById('f-pb-sup').value;
-        renderLaporanPembelianPage(container);
-      });
+  function bindRecentTxCardEvents(container, kind) {
+    document.getElementById('btn-go-report').addEventListener('click', () => {
+      navigate(kind === 'pembelian' ? 'laporan_pembelian' : 'laporan_penjualan');
     });
-
-    document.getElementById('f-pb-search').addEventListener('input', (e) => {
-      f.pbSearch = e.target.value;
-      renderLaporanPembelianPage(container);
-      const inp = document.getElementById('f-pb-search');
-      inp.focus();
-      inp.setSelectionRange(inp.value.length, inp.value.length);
-    });
-
-    document.getElementById('f-pb-reset').addEventListener('click', () => {
-      f.pbFrom = '';
-      f.pbTo = '';
-      f.pbSupplier = '';
-      f.pbSearch = '';
-      renderLaporanPembelianPage(container);
-    });
-
-    container.querySelectorAll('[data-detail-pb]').forEach((btn) => {
-      btn.addEventListener('click', () => openTransactionDetailModal('pembelian', btn.getAttribute('data-detail-pb')));
-    });
-
-    document.getElementById('btn-print-pb').addEventListener('click', () => printReport('Laporan Transaksi Pembelian'));
-    document.getElementById('btn-export-pb').addEventListener('click', () => {
-      const rows = [['No Faktur', 'Tanggal', 'Supplier', 'Petugas', 'Total', 'Catatan']];
-      filtered.forEach((pb) => {
-        const sup = findSupplier(pb.supplierId);
-        rows.push([pb.noFaktur, pb.tanggal, sup ? sup.nama : '-', pb.petugas, pb.total, pb.catatan]);
-      });
-      downloadCsv('laporan_pembelian_inventra.csv', rows);
+    container.querySelectorAll('[data-tx-detail]').forEach((btn) => {
+      btn.addEventListener('click', () => openTransactionDetailModal(kind, btn.getAttribute('data-tx-detail')));
     });
   }
 
   // =========================================================
-  // LAPORAN PENJUALAN
+  // LAPORAN PEMBELIAN & LAPORAN PENJUALAN (SHARED ENGINE)
   // =========================================================
-  function renderLaporanPenjualanPage(container) {
-    const f = state.filters;
-    const filtered = state.db.penjualan.filter((pj) => {
-      if (f.pjFrom && pj.tanggal < f.pjFrom) return false;
-      if (f.pjTo && pj.tanggal > f.pjTo) return false;
-      if (f.pjCustomer && pj.customerId !== f.pjCustomer) return false;
-      if (f.pjSearch.trim()) {
-        const q = f.pjSearch.trim().toLowerCase();
-        const cus = findCustomer(pj.customerId);
-        const itemNames = pj.items.map((it) => findBarang(it.barangId)?.nama || '').join(' ').toLowerCase();
-        if (
-          !pj.noFaktur.toLowerCase().includes(q) &&
-          !(cus && cus.nama.toLowerCase().includes(q)) &&
-          !itemNames.includes(q)
-        ) {
-          return false;
-        }
-      }
-      return true;
+  function renderLaporanPembelianPage(container) {
+    if (!hasPermission('laporan_pembelian')) return;
+    renderTransactionReportPage(container, {
+      kind: 'pembelian',
+      title: 'Laporan Transaksi Pembelian',
+      subtitle: 'Hanya dapat diakses oleh Bagian Pembelian',
+      partnerLabel: 'Supplier',
+      partnerKey: 'supplierId',
+      partners: state.db.suppliers,
+      list: state.db.pembelian,
+      qtyLabel: 'Total Qty Barang Masuk',
+      totalLabel: 'Total Nilai Pembelian',
+      grandLabel: 'Grand Total Pembelian',
+      filterKeys: { from: 'pbFrom', to: 'pbTo', partner: 'pbPartner', search: 'pbSearch' },
+      csvName: 'laporan_pembelian_invenza.csv'
     });
+  }
 
-    const totalTransaksi = filtered.length;
-    const totalUnit = filtered.reduce((s, pj) => s + pj.items.reduce((a, it) => a + it.qty, 0), 0);
-    const totalNilai = filtered.reduce((s, pj) => s + pj.total, 0);
+  function renderLaporanPenjualanPage(container) {
+    if (!hasPermission('laporan_penjualan')) return;
+    renderTransactionReportPage(container, {
+      kind: 'penjualan',
+      title: 'Laporan Transaksi Penjualan',
+      subtitle: 'Dapat diakses oleh Bagian Penjualan dan Manajer Penjualan',
+      partnerLabel: 'Customer',
+      partnerKey: 'customerId',
+      partners: state.db.customers,
+      list: state.db.penjualan,
+      qtyLabel: 'Total Qty Barang Terjual',
+      totalLabel: 'Total Omzet Penjualan',
+      grandLabel: 'Grand Total Penjualan',
+      filterKeys: { from: 'pjFrom', to: 'pjTo', partner: 'pjPartner', search: 'pjSearch' },
+      csvName: 'laporan_penjualan_invenza.csv'
+    });
+  }
 
-    const cusOpts = ['<option value="">Semua Customer</option>']
+  function renderTransactionReportPage(container, cfg) {
+    const f = state.filters;
+    const fk = cfg.filterKeys;
+
+    const partnerOpts = [`<option value="">Semua ${cfg.partnerLabel}</option>`]
       .concat(
-        state.db.customers.map(
-          (c) => `<option value="${c.id}" ${f.pjCustomer === c.id ? 'selected' : ''}>${escapeHtml(c.nama)}</option>`
+        cfg.partners.map(
+          (p) => `<option value="${p.id}" ${f[fk.partner] === p.id ? 'selected' : ''}>${escapeHtml(p.nama)}</option>`
         )
       )
       .join('');
 
     container.innerHTML = `
-      <div class="kpi-grid" style="grid-template-columns:repeat(3,1fr);">
-        <div class="kpi-card">
-          <div class="kpi-label">Jumlah Faktur Penjualan</div>
-          <div class="kpi-value">${totalTransaksi}</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Total Qty Barang Terjual</div>
-          <div class="kpi-value">${formatNumber(totalUnit)} Unit</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Total Omzet Penjualan</div>
-          <div class="kpi-value">${formatRupiah(totalNilai)}</div>
-        </div>
-      </div>
+      <div id="rep-kpi-wrap" class="kpi-grid kpi-grid-3"></div>
 
       <div class="card">
         <div class="card-header">
           <div>
-            <div class="card-title">Laporan Transaksi Penjualan</div>
-            <div class="card-subtitle">Dapat diakses oleh Bagian Penjualan dan Manajer Penjualan</div>
+            <div class="card-title">${escapeHtml(cfg.title)}</div>
+            <div class="card-subtitle">${escapeHtml(cfg.subtitle)}</div>
           </div>
           <div class="toolbar-actions no-print">
-            <button type="button" id="btn-export-pj" class="btn btn-outline btn-sm">Unduh CSV</button>
-            <button type="button" id="btn-print-pj" class="btn btn-primary btn-sm">Cetak Laporan</button>
+            <button type="button" id="btn-export-rep" class="btn btn-outline btn-sm">Unduh CSV</button>
+            <button type="button" id="btn-print-rep" class="btn btn-primary btn-sm">Cetak Laporan</button>
           </div>
         </div>
         <div class="card-body">
           <div class="toolbar no-print">
             <div class="toolbar-item">
-              <label class="form-label">Dari Tanggal</label>
-              <input type="date" id="f-pj-from" class="form-control" value="${escapeHtml(f.pjFrom)}">
+              <label class="form-label" for="f-rep-from">Dari Tanggal</label>
+              <input type="date" id="f-rep-from" class="form-control" value="${escapeHtml(f[fk.from])}">
             </div>
             <div class="toolbar-item">
-              <label class="form-label">Sampai Tanggal</label>
-              <input type="date" id="f-pj-to" class="form-control" value="${escapeHtml(f.pjTo)}">
+              <label class="form-label" for="f-rep-to">Sampai Tanggal</label>
+              <input type="date" id="f-rep-to" class="form-control" value="${escapeHtml(f[fk.to])}">
             </div>
             <div class="toolbar-item">
-              <label class="form-label">Customer</label>
-              <select id="f-pj-cus" class="form-control">${cusOpts}</select>
+              <label class="form-label" for="f-rep-partner">${cfg.partnerLabel}</label>
+              <select id="f-rep-partner" class="form-control">${partnerOpts}</select>
             </div>
             <div class="toolbar-item">
-              <label class="form-label">Cari Faktur / Barang</label>
-              <input type="search" id="f-pj-search" class="form-control" placeholder="Kata kunci..." value="${escapeHtml(f.pjSearch)}">
+              <label class="form-label" for="f-rep-search">Cari Faktur / Barang</label>
+              <input type="search" id="f-rep-search" class="form-control" placeholder="Kata kunci..." value="${escapeHtml(f[fk.search])}">
             </div>
             <div>
-              <button type="button" id="f-pj-reset" class="btn btn-ghost btn-sm">Reset Filter</button>
+              <button type="button" id="f-rep-reset" class="btn btn-ghost btn-sm">Reset Filter</button>
             </div>
           </div>
 
-          <div class="table-responsive">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>No. Faktur</th>
-                  <th>Tanggal</th>
-                  <th>Customer</th>
-                  <th>Rincian Barang</th>
-                  <th class="text-right">Total Omzet</th>
-                  <th class="no-print">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${
-                  filtered.length
-                    ? filtered
-                        .slice()
-                        .reverse()
-                        .map((pj) => {
-                          const cus = findCustomer(pj.customerId);
-                          const rincian = pj.items
-                            .map((it) => {
-                              const b = findBarang(it.barangId);
-                              return `${escapeHtml(b ? b.nama : it.barangId)} (${it.qty} &times; ${formatRupiah(it.harga)})`;
-                            })
-                            .join('<br>');
-                          return `
-                            <tr>
-                              <td><strong>${escapeHtml(pj.noFaktur)}</strong><br><span style="font-size:12px;color:var(--text-muted);">${escapeHtml(pj.petugas)}</span></td>
-                              <td>${formatDate(pj.tanggal)}</td>
-                              <td>${escapeHtml(cus ? cus.nama : '-')}</td>
-                              <td style="font-size:12.5px;">${rincian}</td>
-                              <td class="text-right"><strong>${formatRupiah(pj.total)}</strong></td>
-                              <td class="no-print"><button type="button" class="btn btn-outline btn-sm" data-detail-pj="${pj.id}">Detail</button></td>
-                            </tr>
-                          `;
-                        })
-                        .join('')
-                    : '<tr><td colspan="6" class="empty-state">Tidak ada transaksi penjualan yang sesuai filter.</td></tr>'
-                }
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td colspan="4" class="text-right">Grand Total Penjualan</td>
-                  <td class="text-right">${formatRupiah(totalNilai)}</td>
-                  <td class="no-print"></td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+          <div id="rep-table-wrap" class="table-responsive"></div>
         </div>
       </div>
     `;
 
-    ['f-pj-from', 'f-pj-to', 'f-pj-cus'].forEach((id) => {
+    function getFiltered() {
+      return cfg.list.filter((tx) => {
+        if (f[fk.from] && tx.tanggal < f[fk.from]) return false;
+        if (f[fk.to] && tx.tanggal > f[fk.to]) return false;
+        if (f[fk.partner] && tx[cfg.partnerKey] !== f[fk.partner]) return false;
+        if (f[fk.search].trim()) {
+          const q = f[fk.search].trim().toLowerCase();
+          const partner = cfg.kind === 'pembelian' ? findSupplier(tx.supplierId) : findCustomer(tx.customerId);
+          const itemNames = tx.items.map((it) => findBarang(it.barangId)?.nama || '').join(' ').toLowerCase();
+          if (
+            !tx.noFaktur.toLowerCase().includes(q) &&
+            !(partner && partner.nama.toLowerCase().includes(q)) &&
+            !itemNames.includes(q)
+          ) {
+            return false;
+          }
+        }
+        return true;
+      });
+    }
+
+    function updateReportBody() {
+      const filtered = getFiltered();
+      const totalTransaksi = filtered.length;
+      const totalUnit = filtered.reduce((s, tx) => s + tx.items.reduce((a, it) => a + it.qty, 0), 0);
+      const totalNilai = filtered.reduce((s, tx) => s + tx.total, 0);
+
+      document.getElementById('rep-kpi-wrap').innerHTML = `
+        <div class="kpi-card">
+          <div class="kpi-label">Jumlah Faktur</div>
+          <div class="kpi-value">${totalTransaksi}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">${escapeHtml(cfg.qtyLabel)}</div>
+          <div class="kpi-value">${formatNumber(totalUnit)} Unit</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">${escapeHtml(cfg.totalLabel)}</div>
+          <div class="kpi-value">${formatRupiah(totalNilai)}</div>
+        </div>
+      `;
+
+      const rowsHtml = filtered.length
+        ? filtered
+            .slice()
+            .reverse()
+            .map((tx) => {
+              const partner = cfg.kind === 'pembelian' ? findSupplier(tx.supplierId) : findCustomer(tx.customerId);
+              const rincian = tx.items
+                .map((it) => {
+                  const b = findBarang(it.barangId);
+                  return `${escapeHtml(b ? b.nama : it.barangId)} (${it.qty} &times; ${formatRupiah(it.harga)})`;
+                })
+                .join('<br>');
+              return `
+                <tr>
+                  <td><strong>${escapeHtml(tx.noFaktur)}</strong><br><span class="text-muted text-sm">${escapeHtml(tx.petugas)}</span></td>
+                  <td>${formatDate(tx.tanggal)}</td>
+                  <td>${escapeHtml(partner ? partner.nama : '-')}</td>
+                  <td class="text-sm">${rincian}</td>
+                  <td class="text-right"><strong>${formatRupiah(tx.total)}</strong></td>
+                  <td class="no-print"><button type="button" class="btn btn-outline btn-sm" data-detail-tx="${tx.id}">Detail</button></td>
+                </tr>
+              `;
+            })
+            .join('')
+        : '<tr><td colspan="6" class="empty-state">Tidak ada transaksi yang sesuai filter.</td></tr>';
+
+      const tableWrap = document.getElementById('rep-table-wrap');
+      tableWrap.innerHTML = `
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>No. Faktur</th>
+              <th>Tanggal</th>
+              <th>${cfg.partnerLabel}</th>
+              <th>Rincian Barang</th>
+              <th class="text-right">Total Nilai</th>
+              <th class="no-print">Aksi</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+          <tfoot>
+            <tr>
+              <td colspan="4" class="text-right">${escapeHtml(cfg.grandLabel)}</td>
+              <td class="text-right">${formatRupiah(totalNilai)}</td>
+              <td class="no-print"></td>
+            </tr>
+          </tfoot>
+        </table>
+      `;
+
+      tableWrap.querySelectorAll('[data-detail-tx]').forEach((btn) => {
+        btn.addEventListener('click', () => openTransactionDetailModal(cfg.kind, btn.getAttribute('data-detail-tx')));
+      });
+    }
+
+    updateReportBody();
+
+    ['f-rep-from', 'f-rep-to', 'f-rep-partner'].forEach((id) => {
       document.getElementById(id).addEventListener('change', () => {
-        f.pjFrom = document.getElementById('f-pj-from').value;
-        f.pjTo = document.getElementById('f-pj-to').value;
-        f.pjCustomer = document.getElementById('f-pj-cus').value;
-        renderLaporanPenjualanPage(container);
+        f[fk.from] = document.getElementById('f-rep-from').value;
+        f[fk.to] = document.getElementById('f-rep-to').value;
+        f[fk.partner] = document.getElementById('f-rep-partner').value;
+        updateReportBody();
       });
     });
 
-    document.getElementById('f-pj-search').addEventListener('input', (e) => {
-      f.pjSearch = e.target.value;
-      renderLaporanPenjualanPage(container);
-      const inp = document.getElementById('f-pj-search');
-      inp.focus();
-      inp.setSelectionRange(inp.value.length, inp.value.length);
+    document.getElementById('f-rep-search').addEventListener('input', (e) => {
+      f[fk.search] = e.target.value;
+      updateReportBody();
     });
 
-    document.getElementById('f-pj-reset').addEventListener('click', () => {
-      f.pjFrom = '';
-      f.pjTo = '';
-      f.pjCustomer = '';
-      f.pjSearch = '';
-      renderLaporanPenjualanPage(container);
+    document.getElementById('f-rep-reset').addEventListener('click', () => {
+      f[fk.from] = '';
+      f[fk.to] = '';
+      f[fk.partner] = '';
+      f[fk.search] = '';
+      document.getElementById('f-rep-from').value = '';
+      document.getElementById('f-rep-to').value = '';
+      document.getElementById('f-rep-partner').value = '';
+      document.getElementById('f-rep-search').value = '';
+      updateReportBody();
     });
 
-    container.querySelectorAll('[data-detail-pj]').forEach((btn) => {
-      btn.addEventListener('click', () => openTransactionDetailModal('penjualan', btn.getAttribute('data-detail-pj')));
-    });
-
-    document.getElementById('btn-print-pj').addEventListener('click', () => printReport('Laporan Transaksi Penjualan'));
-    document.getElementById('btn-export-pj').addEventListener('click', () => {
-      const rows = [['No Faktur', 'Tanggal', 'Customer', 'Petugas', 'Total', 'Catatan']];
-      filtered.forEach((pj) => {
-        const cus = findCustomer(pj.customerId);
-        rows.push([pj.noFaktur, pj.tanggal, cus ? cus.nama : '-', pj.petugas, pj.total, pj.catatan]);
+    document.getElementById('btn-print-rep').addEventListener('click', () => printReport(cfg.title));
+    document.getElementById('btn-export-rep').addEventListener('click', () => {
+      const filtered = getFiltered();
+      const rows = [['No Faktur', 'Tanggal', cfg.partnerLabel, 'Petugas', 'Total', 'Catatan']];
+      filtered.forEach((tx) => {
+        const partner = cfg.kind === 'pembelian' ? findSupplier(tx.supplierId) : findCustomer(tx.customerId);
+        rows.push([tx.noFaktur, tx.tanggal, partner ? partner.nama : '-', tx.petugas, tx.total, tx.catatan]);
       });
-      downloadCsv('laporan_penjualan_inventra.csv', rows);
+      downloadCsv(cfg.csvName, rows);
     });
   }
 
@@ -1822,44 +1695,15 @@
   // LAPORAN STOK (BAGIAN PEMBELIAN & BAGIAN PENJUALAN)
   // =========================================================
   function renderLaporanStokPage(container) {
+    if (!hasPermission('laporan_stok')) return;
     const f = state.filters;
     const categories = Array.from(new Set(state.db.barang.map((b) => b.kategori)));
-
-    const filtered = state.db.barang.filter((b) => {
-      if (f.stokKategori && b.kategori !== f.stokKategori) return false;
-      const st = getStockStatus(b);
-      if (f.stokStatus && st.key !== f.stokStatus) return false;
-      if (f.stokSearch.trim()) {
-        const q = f.stokSearch.trim().toLowerCase();
-        if (!b.kode.toLowerCase().includes(q) && !b.nama.toLowerCase().includes(q)) return false;
-      }
-      return true;
-    });
-
-    const totalUnit = filtered.reduce((s, b) => s + b.stok, 0);
-    const totalNilaiPersediaan = filtered.reduce((s, b) => s + b.stok * b.hargaBeli, 0);
-    const totalPerluRestock = filtered.filter((b) => b.stok <= b.stokMin).length;
-
     const katOpts = ['<option value="">Semua Kategori</option>']
       .concat(categories.map((k) => `<option value="${escapeHtml(k)}" ${f.stokKategori === k ? 'selected' : ''}>${escapeHtml(k)}</option>`))
       .join('');
 
     container.innerHTML = `
-      <div class="kpi-grid" style="grid-template-columns:repeat(3,1fr);">
-        <div class="kpi-card">
-          <div class="kpi-label">Total Barang Ditampilkan</div>
-          <div class="kpi-value">${filtered.length} SKU</div>
-          <div class="kpi-sub">${formatNumber(totalUnit)} unit tersedia</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Nilai Persediaan (Harga Beli)</div>
-          <div class="kpi-value">${formatRupiah(totalNilaiPersediaan)}</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">Perlu Perhatian (Menipis/Habis)</div>
-          <div class="kpi-value">${totalPerluRestock} Barang</div>
-        </div>
-      </div>
+      <div id="stok-kpi-wrap" class="kpi-grid kpi-grid-3"></div>
 
       <div class="card">
         <div class="card-header">
@@ -1875,11 +1719,11 @@
         <div class="card-body">
           <div class="toolbar no-print">
             <div class="toolbar-item">
-              <label class="form-label">Kategori</label>
+              <label class="form-label" for="f-stok-kat">Kategori</label>
               <select id="f-stok-kat" class="form-control">${katOpts}</select>
             </div>
             <div class="toolbar-item">
-              <label class="form-label">Status Stok</label>
+              <label class="form-label" for="f-stok-status">Status Stok</label>
               <select id="f-stok-status" class="form-control">
                 <option value="">Semua Status</option>
                 <option value="aman" ${f.stokStatus === 'aman' ? 'selected' : ''}>Aman</option>
@@ -1888,94 +1732,132 @@
               </select>
             </div>
             <div class="toolbar-item">
-              <label class="form-label">Cari Barang</label>
+              <label class="form-label" for="f-stok-search">Cari Barang</label>
               <input type="search" id="f-stok-search" class="form-control" placeholder="Kode atau nama barang..." value="${escapeHtml(f.stokSearch)}">
             </div>
           </div>
 
-          <div class="table-responsive">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Kode / Nama Barang</th>
-                  <th>Kategori</th>
-                  <th class="text-right">Awal</th>
-                  <th class="text-right">Masuk (+)</th>
-                  <th class="text-right">Keluar (&minus;)</th>
-                  <th class="text-right">Stok Akhir</th>
-                  <th class="text-right">Nilai Stok</th>
-                  <th>Status</th>
-                  <th class="no-print">Mutasi</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${
-                  filtered.length
-                    ? filtered
-                        .map((b) => {
-                          const stats = getBarangStats(b.id);
-                          const st = getStockStatus(b);
-                          return `
-                            <tr>
-                              <td><strong>${escapeHtml(b.kode)}</strong><br>${escapeHtml(b.nama)}</td>
-                              <td>${escapeHtml(b.kategori)}</td>
-                              <td class="text-right">${b.stokAwal}</td>
-                              <td class="text-right" style="color:var(--emerald-text);font-weight:600;">+${stats.totalMasuk}</td>
-                              <td class="text-right" style="color:var(--rose-text);font-weight:600;">-${stats.totalKeluar}</td>
-                              <td class="text-right"><strong>${b.stok}</strong> ${escapeHtml(b.satuan)}</td>
-                              <td class="text-right">${formatRupiah(b.stok * b.hargaBeli)}</td>
-                              <td><span class="badge ${st.badge}">${st.label}</span></td>
-                              <td class="no-print"><button type="button" class="btn btn-outline btn-sm" data-mutasi="${b.id}">Kartu Stok</button></td>
-                            </tr>
-                          `;
-                        })
-                        .join('')
-                    : '<tr><td colspan="9" class="empty-state">Tidak ada data barang yang sesuai filter.</td></tr>'
-                }
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td colspan="5" class="text-right">Total Persediaan</td>
-                  <td class="text-right">${formatNumber(totalUnit)} Unit</td>
-                  <td class="text-right">${formatRupiah(totalNilaiPersediaan)}</td>
-                  <td colspan="2"></td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+          <div id="stok-table-wrap" class="table-responsive"></div>
         </div>
       </div>
     `;
+
+    function getFiltered() {
+      return state.db.barang.filter((b) => {
+        if (f.stokKategori && b.kategori !== f.stokKategori) return false;
+        if (f.stokStatus && getStockStatus(b).key !== f.stokStatus) return false;
+        if (f.stokSearch.trim()) {
+          const q = f.stokSearch.trim().toLowerCase();
+          if (!b.kode.toLowerCase().includes(q) && !b.nama.toLowerCase().includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function updateStokBody() {
+      const filtered = getFiltered();
+      const totalUnit = filtered.reduce((s, b) => s + b.stok, 0);
+      const totalNilaiPersediaan = filtered.reduce((s, b) => s + b.stok * b.hargaBeli, 0);
+      const totalPerluRestock = filtered.filter((b) => b.stok <= b.stokMin).length;
+
+      document.getElementById('stok-kpi-wrap').innerHTML = `
+        <div class="kpi-card">
+          <div class="kpi-label">Barang Ditampilkan</div>
+          <div class="kpi-value">${filtered.length} SKU</div>
+          <div class="kpi-sub">${formatNumber(totalUnit)} unit tersedia</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Nilai Persediaan</div>
+          <div class="kpi-value">${formatRupiah(totalNilaiPersediaan)}</div>
+          <div class="kpi-sub">Berdasarkan harga beli</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Perlu Restock</div>
+          <div class="kpi-value">${totalPerluRestock} Barang</div>
+          <div class="kpi-sub">Status menipis atau habis</div>
+        </div>
+      `;
+
+      const rowsHtml = filtered.length
+        ? filtered
+            .map((b) => {
+              const stats = getBarangStats(b.id);
+              const st = getStockStatus(b);
+              return `
+                <tr>
+                  <td><strong>${escapeHtml(b.kode)}</strong><br>${escapeHtml(b.nama)}</td>
+                  <td>${escapeHtml(b.kategori)}</td>
+                  <td class="text-right">${b.stokAwal}</td>
+                  <td class="text-right text-emerald">+${stats.totalMasuk}</td>
+                  <td class="text-right text-rose">-${stats.totalKeluar}</td>
+                  <td class="text-right"><strong>${b.stok}</strong> ${escapeHtml(b.satuan)}</td>
+                  <td class="text-right">${formatRupiah(b.stok * b.hargaBeli)}</td>
+                  <td><span class="badge ${st.badge}">${st.label}</span></td>
+                  <td class="no-print"><button type="button" class="btn btn-outline btn-sm" data-mutasi="${b.id}">Kartu Stok</button></td>
+                </tr>
+              `;
+            })
+            .join('')
+        : '<tr><td colspan="9" class="empty-state">Tidak ada data barang yang sesuai filter.</td></tr>';
+
+      const wrap = document.getElementById('stok-table-wrap');
+      wrap.innerHTML = `
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Kode / Nama Barang</th>
+              <th>Kategori</th>
+              <th class="text-right">Awal</th>
+              <th class="text-right">Masuk (+)</th>
+              <th class="text-right">Keluar (&minus;)</th>
+              <th class="text-right">Stok Akhir</th>
+              <th class="text-right">Nilai Stok</th>
+              <th>Status</th>
+              <th class="no-print">Mutasi</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+          <tfoot>
+            <tr>
+              <td colspan="5" class="text-right">Total Persediaan</td>
+              <td class="text-right">${formatNumber(totalUnit)} Unit</td>
+              <td class="text-right">${formatRupiah(totalNilaiPersediaan)}</td>
+              <td colspan="2"></td>
+            </tr>
+          </tfoot>
+        </table>
+      `;
+
+      wrap.querySelectorAll('[data-mutasi]').forEach((btn) => {
+        btn.addEventListener('click', () => openStockCardModal(btn.getAttribute('data-mutasi')));
+      });
+    }
+
+    updateStokBody();
 
     ['f-stok-kat', 'f-stok-status'].forEach((id) => {
       document.getElementById(id).addEventListener('change', () => {
         f.stokKategori = document.getElementById('f-stok-kat').value;
         f.stokStatus = document.getElementById('f-stok-status').value;
-        renderLaporanStokPage(container);
+        updateStokBody();
       });
     });
 
     document.getElementById('f-stok-search').addEventListener('input', (e) => {
       f.stokSearch = e.target.value;
-      renderLaporanStokPage(container);
-      const inp = document.getElementById('f-stok-search');
-      inp.focus();
-      inp.setSelectionRange(inp.value.length, inp.value.length);
-    });
-
-    container.querySelectorAll('[data-mutasi]').forEach((btn) => {
-      btn.addEventListener('click', () => openStockCardModal(btn.getAttribute('data-mutasi')));
+      updateStokBody();
     });
 
     document.getElementById('btn-print-stok').addEventListener('click', () => printReport('Laporan Stok Persediaan'));
     document.getElementById('btn-export-stok').addEventListener('click', () => {
+      const filtered = getFiltered();
       const rows = [['Kode', 'Nama Barang', 'Kategori', 'Satuan', 'Stok Awal', 'Masuk', 'Keluar', 'Stok Akhir', 'Harga Beli', 'Harga Jual', 'Nilai Stok', 'Status']];
       filtered.forEach((b) => {
         const st = getStockStatus(b);
         const stats = getBarangStats(b.id);
         rows.push([b.kode, b.nama, b.kategori, b.satuan, b.stokAwal, stats.totalMasuk, stats.totalKeluar, b.stok, b.hargaBeli, b.hargaJual, b.stok * b.hargaBeli, st.label]);
       });
-      downloadCsv('laporan_stok_inventra.csv', rows);
+      downloadCsv('laporan_stok_invenza.csv', rows);
     });
   }
 
@@ -1983,19 +1865,15 @@
   // MASTER BARANG
   // =========================================================
   function renderMasterBarangPage(container) {
-    const role = getRole();
-    const canEdit = role.canEditBarang;
-    const q = state.filters.barangSearch.trim().toLowerCase();
-    const filtered = state.db.barang.filter(
-      (b) => !q || b.kode.toLowerCase().includes(q) || b.nama.toLowerCase().includes(q) || b.kategori.toLowerCase().includes(q)
-    );
-
+    if (!hasPermission('master_barang')) return;
+    const canEdit = getRole().canEditBarang;
     const noticeHtml = canEdit
-      ? `<div class="alert alert-info"><div>Bagian Pembelian dapat menambah atau memperbarui data dasar barang dan harga beli. <strong>Harga Jual</strong> hanya dapat ditetapkan oleh Manajer Penjualan.</div></div>`
-      : `<div class="alert alert-info"><div>Mode lihat katalog barang. Penyesuaian harga jual dilakukan melalui menu <strong>Penetapan Harga Jual</strong> oleh Manajer Penjualan.</div></div>`;
+      ? `<div class="alert alert-info"><div>Bagian Pembelian dapat menambah atau memperbarui data barang dan harga beli. <strong>Harga Jual</strong> resmi ditetapkan oleh <strong>Manajer Penjualan</strong>.</div></div>`
+      : `<div class="alert alert-info"><div>Mode lihat katalog barang. <strong>Harga Jual</strong> terkunci mengikuti ketetapan <strong>Manajer Penjualan</strong>.</div></div>`;
 
     container.innerHTML = `
       ${noticeHtml}
+
       <div class="card">
         <div class="card-header">
           <div>
@@ -2003,80 +1881,87 @@
             <div class="card-subtitle">Total ${state.db.barang.length} barang terdaftar</div>
           </div>
           <div class="toolbar-actions">
-            <input type="search" id="search-barang" class="form-control" style="max-width:240px;" placeholder="Cari barang..." value="${escapeHtml(state.filters.barangSearch)}">
+            <input type="search" id="search-barang" class="form-control search-input" placeholder="Cari barang..." value="${escapeHtml(state.filters.barangSearch)}">
             ${canEdit ? '<button type="button" id="btn-add-barang" class="btn btn-primary btn-sm">+ Tambah Barang</button>' : ''}
           </div>
         </div>
-        <div class="table-responsive">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Kode</th>
-                <th>Nama Barang</th>
-                <th>Kategori</th>
-                <th class="text-right">Stok</th>
-                <th class="text-right">Harga Beli</th>
-                <th class="text-right">Harga Jual</th>
-                <th>Status</th>
-                ${canEdit ? '<th>Aksi</th>' : ''}
-              </tr>
-            </thead>
-            <tbody>
-              ${
-                filtered.length
-                  ? filtered
-                      .map((b) => {
-                        const st = getStockStatus(b);
-                        return `
-                          <tr>
-                            <td><strong>${escapeHtml(b.kode)}</strong></td>
-                            <td>${escapeHtml(b.nama)}</td>
-                            <td>${escapeHtml(b.kategori)}</td>
-                            <td class="text-right"><strong>${b.stok}</strong> ${escapeHtml(b.satuan)}</td>
-                            <td class="text-right">${formatRupiah(b.hargaBeli)}</td>
-                            <td class="text-right">
-                              <strong>${formatRupiah(b.hargaJual)}</strong>
-                              <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(b.hargaUpdatedAt || '')}</div>
-                            </td>
-                            <td><span class="badge ${st.badge}">${st.label}</span></td>
-                            ${
-                              canEdit
-                                ? `<td>
-                                    <div style="display:flex;gap:6px;">
-                                      <button type="button" class="btn btn-outline btn-sm" data-edit-barang="${b.id}">Edit</button>
-                                      <button type="button" class="btn btn-danger-soft btn-sm" data-del-barang="${b.id}">Hapus</button>
-                                    </div>
-                                  </td>`
-                                : ''
-                            }
-                          </tr>
-                        `;
-                      })
-                      .join('')
-                  : `<tr><td colspan="${canEdit ? 8 : 7}" class="empty-state">Data barang tidak ditemukan.</td></tr>`
-              }
-            </tbody>
-          </table>
-        </div>
+        <div id="barang-table-wrap" class="table-responsive"></div>
       </div>
     `;
 
+    function updateBarangTable() {
+      const q = state.filters.barangSearch.trim().toLowerCase();
+      const filtered = state.db.barang.filter(
+        (b) => !q || b.kode.toLowerCase().includes(q) || b.nama.toLowerCase().includes(q) || b.kategori.toLowerCase().includes(q)
+      );
+
+      const rowsHtml = filtered.length
+        ? filtered
+            .map((b) => {
+              const st = getStockStatus(b);
+              return `
+                <tr>
+                  <td><strong>${escapeHtml(b.kode)}</strong></td>
+                  <td>${escapeHtml(b.nama)}</td>
+                  <td>${escapeHtml(b.kategori)}</td>
+                  <td class="text-right"><strong>${b.stok}</strong> ${escapeHtml(b.satuan)}</td>
+                  <td class="text-right">${formatRupiah(b.hargaBeli)}</td>
+                  <td class="text-right"><strong>${formatRupiah(b.hargaJual)}</strong></td>
+                  <td><span class="badge ${st.badge}">${st.label}</span></td>
+                  ${
+                    canEdit
+                      ? `<td>
+                          <div class="action-group">
+                            <button type="button" class="btn btn-outline btn-sm" data-edit-barang="${b.id}">Edit</button>
+                            <button type="button" class="btn btn-danger-soft btn-sm" data-del-barang="${b.id}">Hapus</button>
+                          </div>
+                        </td>`
+                      : ''
+                  }
+                </tr>
+              `;
+            })
+            .join('')
+        : `<tr><td colspan="${canEdit ? 8 : 7}" class="empty-state">Data barang tidak ditemukan.</td></tr>`;
+
+      const wrap = document.getElementById('barang-table-wrap');
+      wrap.innerHTML = `
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Kode</th>
+              <th>Nama Barang</th>
+              <th>Kategori</th>
+              <th class="text-right">Stok</th>
+              <th class="text-right">Harga Beli</th>
+              <th class="text-right">Harga Jual</th>
+              <th>Status</th>
+              ${canEdit ? '<th>Aksi</th>' : ''}
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      `;
+
+      if (canEdit) {
+        wrap.querySelectorAll('[data-edit-barang]').forEach((btn) => {
+          btn.addEventListener('click', () => openBarangModal(btn.getAttribute('data-edit-barang')));
+        });
+        wrap.querySelectorAll('[data-del-barang]').forEach((btn) => {
+          btn.addEventListener('click', () => deleteBarang(btn.getAttribute('data-del-barang')));
+        });
+      }
+    }
+
+    updateBarangTable();
+
     document.getElementById('search-barang').addEventListener('input', (e) => {
       state.filters.barangSearch = e.target.value;
-      renderMasterBarangPage(container);
-      const inp = document.getElementById('search-barang');
-      inp.focus();
-      inp.setSelectionRange(inp.value.length, inp.value.length);
+      updateBarangTable();
     });
 
     if (canEdit) {
       document.getElementById('btn-add-barang').addEventListener('click', () => openBarangModal(null));
-      container.querySelectorAll('[data-edit-barang]').forEach((btn) => {
-        btn.addEventListener('click', () => openBarangModal(btn.getAttribute('data-edit-barang')));
-      });
-      container.querySelectorAll('[data-del-barang]').forEach((btn) => {
-        btn.addEventListener('click', () => deleteBarang(btn.getAttribute('data-del-barang')));
-      });
     }
   }
 
@@ -2089,7 +1974,7 @@
       <form id="modal-barang-form" class="form-grid">
         <div class="form-group">
           <label class="form-label">Kode Barang</label>
-          <input type="text" id="mb-kode" class="form-control" value="${escapeHtml(nextKode)}" readonly>
+          <input type="text" class="form-control" value="${escapeHtml(nextKode)}" readonly>
         </div>
         <div class="form-group">
           <label class="form-label" for="mb-kategori">Kategori</label>
@@ -2108,7 +1993,7 @@
           <input type="number" id="mb-stokmin" class="form-control" min="0" value="${existing ? existing.stokMin : 5}" required>
         </div>
         <div class="form-group">
-          <label class="form-label" for="mb-stokawal">${isEdit ? 'Stok Saat Ini (Otomatis dari Transaksi)' : 'Stok Awal'}</label>
+          <label class="form-label" for="mb-stokawal">${isEdit ? 'Stok Saat Ini (Otomatis)' : 'Stok Awal'}</label>
           <input type="number" id="mb-stokawal" class="form-control" min="0" value="${existing ? existing.stok : 0}" ${isEdit ? 'readonly' : 'required'}>
         </div>
         <div class="form-group">
@@ -2116,9 +2001,9 @@
           <input type="number" id="mb-hbeli" class="form-control" min="0" step="100" value="${existing ? existing.hargaBeli : 0}" required>
         </div>
         <div class="form-group full">
-          <label class="form-label">
-            ${isEdit ? 'Harga Jual Aktif' : 'Harga Jual Awal (Rp)'}
-            <span class="locked-hint">${isEdit ? 'Diubah melalui Manajer Penjualan' : 'Ditetapkan final oleh Manajer Penjualan'}</span>
+          <label class="form-label" for="mb-hjual">
+            ${isEdit ? 'Harga Jual Aktif (Rp)' : 'Harga Jual Awal (Rp)'}
+            <span class="locked-hint">${isEdit ? 'Diubah melalui Manajer Penjualan' : 'Penetapan final oleh Manajer Penjualan'}</span>
           </label>
           <input type="number" id="mb-hjual" class="form-control" min="0" step="100" value="${existing ? existing.hargaJual : 0}" ${isEdit ? 'readonly disabled' : 'required'}>
         </div>
@@ -2135,6 +2020,7 @@
     document.getElementById('modal-cancel').addEventListener('click', closeModal);
     document.getElementById('modal-barang-form').addEventListener('submit', (e) => {
       e.preventDefault();
+      if (!getRole().canEditBarang) return;
       const nama = document.getElementById('mb-nama').value.trim();
       const kategori = document.getElementById('mb-kategori').value.trim();
       const satuan = document.getElementById('mb-satuan').value.trim();
@@ -2179,6 +2065,7 @@
   }
 
   function deleteBarang(barangId) {
+    if (!getRole().canEditBarang) return;
     const used =
       state.db.pembelian.some((p) => p.items.some((i) => i.barangId === barangId)) ||
       state.db.penjualan.some((p) => p.items.some((i) => i.barangId === barangId)) ||
@@ -2202,6 +2089,7 @@
   // MASTER SUPPLIER & MASTER CUSTOMER
   // =========================================================
   function renderMasterSupplierPage(container) {
+    if (!hasPermission('master_supplier')) return;
     renderPartyMasterPage(container, {
       type: 'supplier',
       title: 'Master Supplier',
@@ -2213,6 +2101,7 @@
   }
 
   function renderMasterCustomerPage(container) {
+    if (!hasPermission('master_customer')) return;
     renderPartyMasterPage(container, {
       type: 'customer',
       title: 'Master Customer',
@@ -2224,15 +2113,6 @@
   }
 
   function renderPartyMasterPage(container, cfg) {
-    const q = state.filters[cfg.searchKey].trim().toLowerCase();
-    const filtered = cfg.list.filter(
-      (item) =>
-        !q ||
-        item.kode.toLowerCase().includes(q) ||
-        item.nama.toLowerCase().includes(q) ||
-        item.alamat.toLowerCase().includes(q)
-    );
-
     container.innerHTML = `
       <div class="card">
         <div class="card-header">
@@ -2241,72 +2121,86 @@
             <div class="card-subtitle">${escapeHtml(cfg.subtitle)} (${cfg.list.length} data)</div>
           </div>
           <div class="toolbar-actions">
-            <input type="search" id="search-party" class="form-control" style="max-width:240px;" placeholder="Cari nama / kode..." value="${escapeHtml(state.filters[cfg.searchKey])}">
+            <input type="search" id="search-party" class="form-control search-input" placeholder="Cari nama / kode..." value="${escapeHtml(state.filters[cfg.searchKey])}">
             ${cfg.canEdit ? `<button type="button" id="btn-add-party" class="btn btn-primary btn-sm">+ Tambah ${cfg.type === 'supplier' ? 'Supplier' : 'Customer'}</button>` : ''}
           </div>
         </div>
-        <div class="table-responsive">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Kode</th>
-                <th>Nama</th>
-                <th>Telepon</th>
-                <th>Email</th>
-                <th>Alamat</th>
-                ${cfg.canEdit ? '<th>Aksi</th>' : ''}
-              </tr>
-            </thead>
-            <tbody>
-              ${
-                filtered.length
-                  ? filtered
-                      .map(
-                        (item) => `
-                      <tr>
-                        <td><strong>${escapeHtml(item.kode)}</strong></td>
-                        <td><strong>${escapeHtml(item.nama)}</strong></td>
-                        <td>${escapeHtml(item.telepon)}</td>
-                        <td>${escapeHtml(item.email)}</td>
-                        <td>${escapeHtml(item.alamat)}</td>
-                        ${
-                          cfg.canEdit
-                            ? `<td>
-                                <div style="display:flex;gap:6px;">
-                                  <button type="button" class="btn btn-outline btn-sm" data-edit-party="${item.id}">Edit</button>
-                                  <button type="button" class="btn btn-danger-soft btn-sm" data-del-party="${item.id}">Hapus</button>
-                                </div>
-                              </td>`
-                            : ''
-                        }
-                      </tr>
-                    `
-                      )
-                      .join('')
-                  : `<tr><td colspan="${cfg.canEdit ? 6 : 5}" class="empty-state">Tidak ada data ditemukan.</td></tr>`
-              }
-            </tbody>
-          </table>
-        </div>
+        <div id="party-table-wrap" class="table-responsive"></div>
       </div>
     `;
 
+    function updatePartyTable() {
+      const q = state.filters[cfg.searchKey].trim().toLowerCase();
+      const filtered = cfg.list.filter(
+        (item) =>
+          !q ||
+          item.kode.toLowerCase().includes(q) ||
+          item.nama.toLowerCase().includes(q) ||
+          item.alamat.toLowerCase().includes(q)
+      );
+
+      const rowsHtml = filtered.length
+        ? filtered
+            .map(
+              (item) => `
+            <tr>
+              <td><strong>${escapeHtml(item.kode)}</strong></td>
+              <td><strong>${escapeHtml(item.nama)}</strong></td>
+              <td>${escapeHtml(item.telepon)}</td>
+              <td>${escapeHtml(item.email)}</td>
+              <td>${escapeHtml(item.alamat)}</td>
+              ${
+                cfg.canEdit
+                  ? `<td>
+                      <div class="action-group">
+                        <button type="button" class="btn btn-outline btn-sm" data-edit-party="${item.id}">Edit</button>
+                        <button type="button" class="btn btn-danger-soft btn-sm" data-del-party="${item.id}">Hapus</button>
+                      </div>
+                    </td>`
+                  : ''
+              }
+            </tr>
+          `
+            )
+            .join('')
+        : `<tr><td colspan="${cfg.canEdit ? 6 : 5}" class="empty-state">Tidak ada data ditemukan.</td></tr>`;
+
+      const wrap = document.getElementById('party-table-wrap');
+      wrap.innerHTML = `
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Kode</th>
+              <th>Nama</th>
+              <th>Telepon</th>
+              <th>Email</th>
+              <th>Alamat</th>
+              ${cfg.canEdit ? '<th>Aksi</th>' : ''}
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      `;
+
+      if (cfg.canEdit) {
+        wrap.querySelectorAll('[data-edit-party]').forEach((btn) => {
+          btn.addEventListener('click', () => openPartyModal(cfg.type, btn.getAttribute('data-edit-party')));
+        });
+        wrap.querySelectorAll('[data-del-party]').forEach((btn) => {
+          btn.addEventListener('click', () => deleteParty(cfg.type, btn.getAttribute('data-del-party')));
+        });
+      }
+    }
+
+    updatePartyTable();
+
     document.getElementById('search-party').addEventListener('input', (e) => {
       state.filters[cfg.searchKey] = e.target.value;
-      renderApp();
-      const inp = document.getElementById('search-party');
-      inp.focus();
-      inp.setSelectionRange(inp.value.length, inp.value.length);
+      updatePartyTable();
     });
 
     if (cfg.canEdit) {
       document.getElementById('btn-add-party').addEventListener('click', () => openPartyModal(cfg.type, null));
-      container.querySelectorAll('[data-edit-party]').forEach((btn) => {
-        btn.addEventListener('click', () => openPartyModal(cfg.type, btn.getAttribute('data-edit-party')));
-      });
-      container.querySelectorAll('[data-del-party]').forEach((btn) => {
-        btn.addEventListener('click', () => deleteParty(cfg.type, btn.getAttribute('data-del-party')));
-      });
     }
   }
 
@@ -2428,12 +2322,12 @@
       .join('');
 
     const bodyHtml = `
-      <div style="display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin-bottom:16px; background:var(--bg-subtle); padding:12px; border-radius:8px; border:1px solid var(--border-color);">
-        <div><span style="color:var(--text-muted);font-size:12px;">No. Faktur</span><br><strong>${escapeHtml(tx.noFaktur)}</strong></div>
-        <div><span style="color:var(--text-muted);font-size:12px;">Tanggal</span><br><strong>${formatDate(tx.tanggal)}</strong></div>
-        <div><span style="color:var(--text-muted);font-size:12px;">${partnerLabel}</span><br><strong>${escapeHtml(partner ? partner.nama : '-')}</strong></div>
-        <div><span style="color:var(--text-muted);font-size:12px;">Petugas</span><br><strong>${escapeHtml(tx.petugas)}</strong></div>
-        <div style="grid-column:1/-1;"><span style="color:var(--text-muted);font-size:12px;">Catatan</span><br>${escapeHtml(tx.catatan || '-')}</div>
+      <div class="detail-meta-grid">
+        <div><span class="detail-meta-label">No. Faktur</span><br><strong>${escapeHtml(tx.noFaktur)}</strong></div>
+        <div><span class="detail-meta-label">Tanggal</span><br><strong>${formatDate(tx.tanggal)}</strong></div>
+        <div><span class="detail-meta-label">${partnerLabel}</span><br><strong>${escapeHtml(partner ? partner.nama : '-')}</strong></div>
+        <div><span class="detail-meta-label">Petugas</span><br><strong>${escapeHtml(tx.petugas)}</strong></div>
+        <div class="full"><span class="detail-meta-label">Catatan</span><br>${escapeHtml(tx.catatan || '-')}</div>
       </div>
       <div class="table-responsive">
         <table class="data-table">
@@ -2516,8 +2410,8 @@
           <td>${formatDate(ev.tanggal)}</td>
           <td><strong>${escapeHtml(ev.ref)}</strong></td>
           <td>${escapeHtml(ev.ket)}</td>
-          <td class="text-right" style="color:var(--emerald-text);">${ev.masuk ? '+' + ev.masuk : '-'}</td>
-          <td class="text-right" style="color:var(--rose-text);">${ev.keluar ? '-' + ev.keluar : '-'}</td>
+          <td class="text-right text-emerald">${ev.masuk ? '+' + ev.masuk : '-'}</td>
+          <td class="text-right text-rose">${ev.keluar ? '-' + ev.keluar : '-'}</td>
           <td class="text-right"><strong>${saldo}</strong></td>
         </tr>
       `);
@@ -2561,7 +2455,7 @@
   function openConfirmModal(title, message, onConfirm) {
     openModal(
       title,
-      `<p style="color:var(--text-secondary);">${escapeHtml(message)}</p>`,
+      `<p class="confirm-msg">${escapeHtml(message)}</p>`,
       `<button type="button" class="btn btn-outline" id="confirm-cancel">Batal</button>
        <button type="button" class="btn btn-primary" id="confirm-ok">Ya, Lanjutkan</button>`
     );
@@ -2623,7 +2517,7 @@
         );
 
         if (!matchedRole) {
-          errBox.textContent = 'Username atau kata sandi salah. Silakan periksa kembali atau klik salah satu akun simulasi di bawah.';
+          errBox.textContent = 'Username atau kata sandi salah. Silakan klik salah satu akun simulasi di bawah.';
           errBox.classList.remove('hidden');
           return;
         }
@@ -2661,4 +2555,3 @@
 
   document.addEventListener('DOMContentLoaded', bootstrap);
 })();
-
